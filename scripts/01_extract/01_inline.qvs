@@ -1,0 +1,49 @@
+SET DateFormat='DD/MM/YYYY';
+
+TRACE === DEBUT EXTRACTION INLINE ===;
+
+Clients:
+LOAD * INLINE [
+ID_Client, Nom_Client, Segment, Ville
+CL001, Martin, Particulier, Paris
+CL002, Dupont, Particulier, Lyon
+CL003, Bernard, Professionnel, Nantes
+CL004, Durand, Entreprise, Bordeaux
+CL005, Moreau, Particulier, Lille
+];
+
+Contrats:
+LOAD * INLINE [
+ID_Contrat, ID_Client, Produit, Date_Effet, Date_Echeance, Statut_Contrat
+C001, CL001, Automobile, 01/01/2026, 31/12/2026, Actif
+C002, CL001, Habitation, 01/01/2026, 31/12/2026, Actif
+C003, CL002, Automobile, 01/01/2026, 31/12/2026, Actif
+C004, CL003, RC Pro, 01/04/2026, 31/03/2027, Actif
+C005, CL004, Multirisque Pro, 01/01/2026, 31/12/2026, Actif
+C006, CL005, Habitation, 01/01/2026, 31/12/2026, Actif
+];
+
+Sinistres:
+LOAD * INLINE [
+ID_Sinistre, ID_Contrat, Date_Sinistre, Nature_Sinistre, Montant_Regle, Provision, Statut_Sinistre
+S001, C001, 15/01/2026, Bris de glace, 250, 0, Clos
+S002, C001, 20/03/2026, Collision, 500, 300, Ouvert
+S003, C002, 12/04/2026, Degat des eaux, 150, 100, Ouvert
+S004, C003, 03/05/2026, Vol, 200, 0, Clos
+S005, C005, 15/06/2026, Incendie, 0, 1200, Ouvert
+];
+
+Primes:
+LOAD * INLINE [
+ID_Prime, ID_Contrat, Date_Emission, Debut_Couverture, Fin_Couverture, Montant_Prime, Statut_Emission
+P001, C001, 01/01/2026, 01/01/2026, 31/03/2026, 300, Emise
+P002, C001, 01/04/2026, 01/04/2026, 30/06/2026, 300, Emise
+P003, C002, 15/06/2026, 01/07/2026, 31/12/2026, 240, Emise
+P004, C003, 01/01/2026, 01/01/2026, 31/12/2026, 600, Emise
+P005, C004, , 01/04/2026, 30/06/2026, 150, Non emise
+P006, C005, 01/01/2026, 01/01/2026, 30/06/2026, 240, Emise
+P007, C006, 01/01/2026, 01/01/2026, 30/06/2026, 120, Emise
+P008, C005, , 01/06/2026, 30/06/2026, 200, Non emise
+];
+
+TRACE === FIN EXTRACTION INLINE ===;

@@ -1,0 +1,28 @@
+// ============================================
+// 00_environment.qvs
+// ============================================
+
+SET vEnvironment = DEV;
+
+SET vRootPath = ..;
+SET vScriptPath = $(vRootPath)\scripts;
+SET vConfigPath = $(vScriptPath)\00_config;
+SET vExtractPath = $(vScriptPath)\01_extract;
+SET vTransformPath = $(vScriptPath)\02_transform;
+SET vLoadPath = $(vScriptPath)\03_load;
+
+SET vDataPath = $(vRootPath)\data;
+SET vQVDPath = $(vDataPath)\qvd;
+SET vLogPath = $(vRootPath)\logs;
+SET vTestPath = $(vRootPath)\tests;
+
+LET vDateArrete = Num(MakeDate(2026, 6, 30));
+LET vDateArreteLib = Date($(vDateArrete), 'DD/MM/YYYY');
+
+TRACE ============================================;
+TRACE ENVIRONMENT  : $(vEnvironment);
+TRACE ROOT PATH    : $(vRootPath);
+TRACE SCRIPT PATH  : $(vScriptPath);
+TRACE QVD PATH     : $(vQVDPath);
+TRACE DATE ARRETE  : $(vDateArreteLib);
+TRACE ============================================;

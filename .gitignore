@@ -1,0 +1,32 @@
+
+# Qlik - Donnees generees
+*.qvd
+*.qvx
+
+# Logs
+*.log
+logs/
+
+# Fichiers temporaires
+*.tmp
+*.bak
+*.qvw~
+~$*
+
+# Configuration locale
+.vscode/
+.env
+.env.*
+!.env.example
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+
+# Brouillon local non versionné
+app/demo_pair.qvw
