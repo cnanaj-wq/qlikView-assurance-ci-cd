@@ -19,6 +19,10 @@ run-name: Rollback ${{ inputs.environment }} / ${{ inputs.mode }} / ${{ inputs.v
         options: [simulation, rollback]
         default: simulation
         required: true
+      reason:
+        description: Motif du rollback (obligatoire en mode rollback, sans donnees sensibles)
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -33,6 +37,7 @@ jobs:
     concurrency: qlikview-files-${{ inputs.environment }}
     env:
       TARGET: ${{ inputs.environment }}
+      ROLLBACK_REASON: ${{ inputs.reason }}
       VERSION: ${{ inputs.version }}
       ACTION_MODE: ${{ inputs.mode }}
       MODE: ${{ vars.DEPLOY_ENV }}
@@ -56,9 +61,7 @@ jobs:
           $root = Join-Path $base 'deployments'
           $dest = Join-Path $root $map[$stage]
           $current = Join-Path $dest 'CURRENT.txt'
-          foreach ($p in @($base,$root,$dest,$current)) { Assert-Plain $p }
-          $old = [IO.File]::ReadAllText($current).Trim()
-          if ($old -cnotmatch '\Abuild-\d+-\d+\z') { throw 'Invalid CURRENT' }
+          foreach ($p in @($base,$root,$dest)) { Assert-Plain $p }
           function Verify-Release($version) {
               $dir = Join-Path $dest $version
               Assert-Plain $dir
@@ -90,26 +93,123 @@ jobs:
                       Assert-Plain $item.FullName
                       if ($item.PSIsContainer) { $queue.Enqueue($item.FullName) }
                       else {
-                          $rel = $item.FullName.Substring($dir.Length + 1)
+                          $rel = $item.FullName.Substring($dir.Length + 1).Replace('/', '\')
                           if ($rel -ine 'release.sha256' -and !$seen.ContainsKey($rel)) { throw "Unlisted file: $rel" }
                       }
                   }
               }
           }
-          Verify-Release $env:VERSION
-          Assert-Plain (Join-Path $dest $old)
-          Write-Host "Validated $stage : $old -> $env:VERSION"
-          if ($env:ACTION_MODE -eq 'simulation' -or $old -ceq $env:VERSION) { Write-Host 'No changes made'; return }
-          # Fail closed until the actual QlikView consumer integration is verified.
-          if ($stage -ne 'DEV') { throw 'Real rollback locked outside DEV until acceptance testing' }
+          function Read-Pointer($file) {
+              Assert-Plain $file
+              $value = [IO.File]::ReadAllText($file).Trim()
+              if ($value -cnotmatch '\Abuild-[0-9]+-[0-9]+\z') { throw 'Invalid pointer' }
+              return $value
+          }
+          function Write-NewFile($file, $content) {
+              $stream = [IO.File]::Open($file, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+              try {
+                  $bytes = [Text.Encoding]::UTF8.GetBytes($content)
+                  $stream.Write($bytes, 0, $bytes.Length)
+                  $stream.Flush($true)
+              } finally { $stream.Dispose() }
+          }
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          $started = [DateTime]::UtcNow.ToString('o')
+          $real = $env:ACTION_MODE -ceq 'rollback'
           $id = "rollback-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-          $tmp = Join-Path $dest "$id.tmp"
-          $backup = Join-Path $dest "$id.before.txt"
+          if ($id -cnotmatch '\Arollback-[0-9]+-[0-9]+\z') { throw 'Invalid run ID' }
           $audit = Join-Path $dest "$id.audit.json"
-          foreach ($p in @($tmp,$backup,$audit)) { if (Test-Path -LiteralPath $p) { throw 'Rollback record already exists' } }
-          @{environment=$stage;previous=$old;target=$env:VERSION;actor=$env:GITHUB_ACTOR;utc=[datetime]::UtcNow.ToString('o');status='requested'} | ConvertTo-Json | Set-Content -LiteralPath $audit -Encoding UTF8
-          [IO.File]::WriteAllText($tmp,$env:VERSION,[Text.Encoding]::ASCII)
-          if ([IO.File]::ReadAllText($current).Trim() -cne $old) { throw 'CURRENT changed concurrently' }
-          [IO.File]::Replace($tmp,$current,$backup)
-          if ([IO.File]::ReadAllText($current).Trim() -cne $env:VERSION) { throw 'Pointer verification failed' }
-          Write-Host "POINTER RESTORED: $stage $old -> $env:VERSION; backup=$backup; audit=$audit"
+          $backup = Join-Path $dest "$id.before.txt"
+          $tmp = Join-Path $dest "$id.tmp"
+          $final = Join-Path $dest "$id.final.tmp"
+          $request = Join-Path $dest "$id.request.json"
+          $reason = ([string]$env:ROLLBACK_REASON).Trim()
+          $record = [ordered]@{
+              schema_version = 2
+              environment = $stage
+              mode = $env:ACTION_MODE
+              previous = $null
+              target = $env:VERSION
+              observed_after = $null
+              actor = $env:GITHUB_ACTOR
+              triggering_actor = $env:GITHUB_TRIGGERING_ACTOR
+              github_run_id = $env:GITHUB_RUN_ID
+              github_run_attempt = $env:GITHUB_RUN_ATTEMPT
+              workflow_commit = $env:GITHUB_SHA
+              rollback_reason = $reason
+              utc = $started
+              started_at = $started
+              completed_at = $null
+              duration_seconds = $null
+              status = 'REQUESTED'
+              integrity_check = 'NOT_RUN'
+              pointer_check = 'NOT_RUN'
+              backup_check = 'NOT_RUN'
+              backup_file = $null
+              pointer_replaced = $false
+              functional_check = 'NOT_RUN'
+              error_message = $null
+          }
+          # Simulation is read-only. Never start a real change without a durable request.
+          if ($real) {
+              foreach ($p in @($tmp,$backup,$audit,$final,$request)) {
+                  if (Test-Path -LiteralPath $p) { throw 'Rollback record already exists' }
+              }
+              Write-NewFile $audit ($record | ConvertTo-Json -Depth 4)
+          }
+          try {
+              $old = Read-Pointer $current
+              $record.previous = $old
+              if ($real -and $stage -cne 'DEV') { throw 'Real rollback locked outside DEV until acceptance testing' }
+              if ($real -and (!$reason -or $reason.Length -gt 300)) { throw 'Reason required (1-300 characters)' }
+              Assert-Plain (Join-Path $dest $old)
+              $record.integrity_check = 'FAIL'
+              Verify-Release $env:VERSION
+              $record.integrity_check = 'PASS'
+              Write-Host "Validated $stage : $old -> $env:VERSION"
+              $record.pointer_check = 'FAIL'
+              if ((Read-Pointer $current) -cne $old) { throw 'CURRENT changed concurrently' }
+              if (!$real -or $old -ceq $env:VERSION) {
+                  $record.observed_after = $old
+                  $record.pointer_check = 'PASS'
+                  $record.status = if ($real) { 'NO_CHANGE' } else { 'SIMULATED' }
+                  Write-Host 'No changes made'
+              } else {
+                  Write-NewFile $tmp $env:VERSION
+                  if ((Read-Pointer $current) -cne $old) { throw 'CURRENT changed concurrently' }
+                  [IO.File]::Replace($tmp,$current,$backup)
+                  $record.pointer_replaced = $true
+                  $record.backup_file = [IO.Path]::GetFileName($backup)
+                  $record.observed_after = Read-Pointer $current
+                  if ($record.observed_after -cne $env:VERSION) { throw 'Pointer verification failed' }
+                  $record.pointer_check = 'PASS'
+                  $record.backup_check = 'FAIL'
+                  if ((Read-Pointer $backup) -cne $old) { throw 'Backup verification failed' }
+                  $record.backup_check = 'PASS'
+                  $record.status = 'SUCCESS'
+              }
+          } catch {
+              $record.status = 'FAILED'
+              $record.error_message = $_.Exception.Message
+              try { $record.observed_after = Read-Pointer $current } catch { $record.observed_after = $null }
+              throw
+          } finally {
+              $clock.Stop()
+              $record.completed_at = [DateTime]::UtcNow.ToString('o')
+              $record.duration_seconds = [Math]::Round($clock.Elapsed.TotalSeconds, 3)
+              Write-Host "Result: $($record.status) | Integrity: $($record.integrity_check) | Pointer: $($record.pointer_check) | Replaced: $($record.pointer_replaced)"
+              if ($real) {
+                  try {
+                      Write-NewFile $final ($record | ConvertTo-Json -Depth 4)
+                      [IO.File]::Replace($final,$audit,$request)
+                      $saved = [IO.File]::ReadAllText($audit) | ConvertFrom-Json
+                      if ($saved.status -cne $record.status -or $saved.github_run_id -cne $env:GITHUB_RUN_ID) { throw 'Final audit verification failed' }
+                      Write-Host "Audit: $audit"
+                  } catch {
+                      throw "Audit finalization failed. Inspect CURRENT.txt before retrying. Replaced=$($record.pointer_replaced). $($_.Exception.Message)"
+                  }
+              }
+          }
+          if ($record.status -ceq 'SUCCESS') {
+              Write-Host "POINTER RESTORED: $stage $old -> $env:VERSION; backup=$backup; audit=$audit"
+          }

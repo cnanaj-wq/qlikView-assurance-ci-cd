@@ -1,0 +1,240 @@
+// ============================================================
+// 01 - CONTROLES QUALITE DES PRIMES
+// ============================================================
+
+TRACE ========================================================;
+TRACE DEBUT CONTROLES QUALITE PRIMES;
+TRACE ========================================================;
+
+// ============================================================
+// 01.01 - CALCUL DES INDICATEURS DE CONTROLE
+// ============================================================
+
+Controle_Primes_TMP:
+LOAD
+    Count(1) AS Nb_Lignes,
+
+    Count(DISTINCT ID_Prime) AS Nb_Primes_Distinctes,
+
+    Sum(
+        If(
+            IsNull(ID_Prime)
+            OR Len(Trim(ID_Prime)) = 0,
+            1, 0
+        )
+    ) AS Nb_ID_Manquants,
+
+    Sum(
+        If(
+            NOT IsNum(Debut_Couverture)
+            OR NOT IsNum(Fin_Couverture)
+            OR Fin_Couverture < Debut_Couverture
+            OR (
+                Statut_Emission = 'Emise'
+                AND NOT IsNum(Date_Emission)
+            ),
+            1, 0
+        )
+    ) AS Nb_Dates_Invalides,
+
+    Sum(
+        If(
+            NOT IsNum(Montant_Prime)
+            OR Montant_Prime < 0,
+            1, 0
+        )
+    ) AS Nb_Montants_Invalides,
+
+    Sum(
+        If(
+            NOT IsNum(Prime_Emise)
+            OR NOT IsNum(Prime_Acquise)
+            OR NOT IsNum(PENA)
+            OR NOT IsNum(PANE)
+            OR Round(
+                Prime_Emise - PENA + PANE - Prime_Acquise,
+                1/100
+            ) <> 0,
+            1, 0
+        )
+    ) AS Nb_Ecarts_Financiers,
+
+    Round(Sum(Prime_Emise) * 100) AS Total_PE_Cts,
+    Round(Sum(Prime_Acquise) * 100) AS Total_PA_Cts,
+    Round(Sum(PENA) * 100) AS Total_PENA_Cts,
+    Round(Sum(PANE) * 100) AS Total_PANE_Cts
+
+RESIDENT Primes;
+
+// ============================================================
+// 01.02 - RECUPERATION DES RESULTATS
+// ============================================================
+
+LET vDQ_NbLignes = NoOfRows('Primes');
+
+LET vDQ_NbDistincts =
+    Peek('Nb_Primes_Distinctes', 0, 'Controle_Primes_TMP');
+
+LET vDQ_IDManquants =
+    Peek('Nb_ID_Manquants', 0, 'Controle_Primes_TMP');
+
+LET vDQ_Doublons =
+    $(vDQ_NbLignes) - $(vDQ_NbDistincts);
+
+LET vDQ_DatesInvalides =
+    Peek('Nb_Dates_Invalides', 0, 'Controle_Primes_TMP');
+
+LET vDQ_MontantsInvalides =
+    Peek('Nb_Montants_Invalides', 0, 'Controle_Primes_TMP');
+
+LET vDQ_EcartsFinanciers =
+    Peek('Nb_Ecarts_Financiers', 0, 'Controle_Primes_TMP');
+
+LET vDQ_PE =
+    Peek('Total_PE_Cts', 0, 'Controle_Primes_TMP');
+
+LET vDQ_PA =
+    Peek('Total_PA_Cts', 0, 'Controle_Primes_TMP');
+
+LET vDQ_PENA =
+    Peek('Total_PENA_Cts', 0, 'Controle_Primes_TMP');
+
+LET vDQ_PANE =
+    Peek('Total_PANE_Cts', 0, 'Controle_Primes_TMP');
+
+LET vDQ_NbErreurs = 0;
+
+// ============================================================
+// 01.03 - CONTROLE DE VOLUMETRIE
+// ============================================================
+
+IF $(vDQ_NbLignes) = 8 THEN
+
+    TRACE [PASS] DQ01 - Volumetrie conforme;
+
+ELSE
+
+    TRACE [FAIL] DQ01 - Volumetrie incorrecte;
+    LET vDQ_NbErreurs = $(vDQ_NbErreurs) + 1;
+
+END IF;
+
+// ============================================================
+// 01.04 - CONTROLE DES IDENTIFIANTS ET DOUBLONS
+// ============================================================
+
+IF $(vDQ_Doublons) = 0 AND $(vDQ_IDManquants) = 0 THEN
+
+    TRACE [PASS] DQ02 - Identifiants uniques et renseignes;
+
+ELSE
+
+    TRACE [FAIL] DQ02 - Identifiants manquants ou dupliques;
+    LET vDQ_NbErreurs = $(vDQ_NbErreurs) + 1;
+
+END IF;
+
+// ============================================================
+// 01.05 - CONTROLE DES DATES
+// ============================================================
+
+IF $(vDQ_DatesInvalides) = 0 THEN
+
+    TRACE [PASS] DQ03 - Dates conformes;
+
+ELSE
+
+    TRACE [FAIL] DQ03 - Dates invalides;
+    LET vDQ_NbErreurs = $(vDQ_NbErreurs) + 1;
+
+END IF;
+
+// ============================================================
+// 01.06 - CONTROLE DES MONTANTS
+// ============================================================
+
+IF $(vDQ_MontantsInvalides) = 0 THEN
+
+    TRACE [PASS] DQ04 - Montants conformes;
+
+ELSE
+
+    TRACE [FAIL] DQ04 - Montants invalides;
+    LET vDQ_NbErreurs = $(vDQ_NbErreurs) + 1;
+
+END IF;
+
+// ============================================================
+// 01.07 - CONTROLE DE COHERENCE FINANCIERE
+// PE - PENA + PANE - PA = 0
+// ============================================================
+
+IF $(vDQ_EcartsFinanciers) = 0 THEN
+
+    TRACE [PASS] DQ05 - Coherence financiere conforme;
+
+ELSE
+
+    TRACE [FAIL] DQ05 - Ecarts financiers detectes;
+    LET vDQ_NbErreurs = $(vDQ_NbErreurs) + 1;
+
+END IF;
+
+// ============================================================
+// 01.08 - TEST DE NON-REGRESSION DU JEU SYNTHETIQUE
+// MONTANTS DE REFERENCE EN CENTIMES
+// ============================================================
+
+IF $(vDateArrete) = MakeDate(2026, 6, 30) THEN
+
+    IF $(vDQ_PE) = 180000 AND $(vDQ_PA) = 160753 AND $(vDQ_PENA) = 54247 AND $(vDQ_PANE) = 35000 THEN
+
+        TRACE [PASS] DQ06 - Totaux de reference conformes;
+
+    ELSE
+
+        TRACE [FAIL] DQ06 - Ecart avec les totaux de reference;
+        LET vDQ_NbErreurs = $(vDQ_NbErreurs) + 1;
+
+    END IF;
+
+ELSE
+
+    TRACE [SKIP] DQ06 - Date hors perimetre de reference;
+
+END IF;
+
+// ============================================================
+// 01.09 - SYNTHESE DES CONTROLES QUALITE
+// ============================================================
+
+LET vDQ_Statut =
+    If($(vDQ_NbErreurs) = 0, 'PASS', 'FAIL');
+
+TRACE ========================================================;
+TRACE SYNTHESE DATA QUALITY - PRIMES;
+TRACE ========================================================;
+TRACE ENVIRONNEMENT         : $(vEnvironment);
+TRACE DATE ARRETE           : $(vDateArreteLib);
+TRACE NOMBRE DE LIGNES      : $(vDQ_NbLignes);
+TRACE PRIMES DISTINCTES     : $(vDQ_NbDistincts);
+TRACE ID MANQUANTS          : $(vDQ_IDManquants);
+TRACE DOUBLONS              : $(vDQ_Doublons);
+TRACE DATES INVALIDES       : $(vDQ_DatesInvalides);
+TRACE MONTANTS INVALIDES    : $(vDQ_MontantsInvalides);
+TRACE ECARTS FINANCIERS     : $(vDQ_EcartsFinanciers);
+TRACE CONTROLES EN ECHEC    : $(vDQ_NbErreurs);
+TRACE STATUT GLOBAL         : $(vDQ_Statut);
+TRACE ========================================================;
+
+// ============================================================
+// 01.10 - NETTOYAGE DES TABLES TEMPORAIRES
+// ============================================================
+
+DROP TABLE Controle_Primes_TMP;
+
+TRACE FIN CONTROLES QUALITE PRIMES;
+
+// ============================================================
+// FIN DU SCRIPT DE CONTROLE
+// ============================================================

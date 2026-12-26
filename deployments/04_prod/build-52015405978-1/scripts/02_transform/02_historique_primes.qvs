@@ -1,0 +1,151 @@
+// ============================================================
+// 02 - HISTORISATION MENSUELLE DES PRIMES
+// ============================================================
+
+TRACE DEBUT HISTORISATION PRIMES;
+
+// ============================================================
+// 02.01 - GENERATION DES DATES D'ARRETE
+// ============================================================
+
+Dates_Arrete_Hist:
+LOAD
+    Date(
+        Floor(MonthEnd(MakeDate(2026, IterNo(), 1))),
+        'DD/MM/YYYY'
+    ) AS Date_Arrete_Hist
+AUTOGENERATE 1
+WHILE IterNo() <= 6;
+
+LET vNbArretes = NoOfRows('Dates_Arrete_Hist');
+
+TRACE NOMBRE ARRETES : $(vNbArretes);
+
+// ============================================================
+// 02.02 - GENERATION DES PRIMES PAR ARRETE
+// ============================================================
+
+Primes_Hist_TMP:
+NoConcatenate
+LOAD
+    ID_Prime AS ID_Prime_Hist,
+    ID_Contrat AS ID_Contrat_Hist,
+    Date_Emission,
+    Debut_Couverture,
+    Fin_Couverture,
+    Montant_Prime,
+    Statut_Emission
+RESIDENT Primes;
+
+// Produit cartesien : 8 primes x 6 arretes
+
+JOIN (Primes_Hist_TMP)
+LOAD
+    Date_Arrete_Hist
+RESIDENT Dates_Arrete_Hist;
+
+DROP TABLE Dates_Arrete_Hist;
+
+LET vNbPrimesHist = NoOfRows('Primes_Hist_TMP');
+
+TRACE NOMBRE LIGNES HISTORIQUES : $(vNbPrimesHist);
+
+// ============================================================
+// 02.03 - CALCUL DES JOURS ACQUIS PAR ARRETE
+// ============================================================
+
+Primes_Hist_CALC:
+NoConcatenate
+LOAD
+    *,
+
+    Fin_Couverture - Debut_Couverture + 1
+        AS Nb_Jours_Couverture_Hist,
+
+    RangeMax(
+        0,
+        RangeMin(Fin_Couverture, Date_Arrete_Hist)
+        - Debut_Couverture + 1
+    ) AS Nb_Jours_Acquis_Hist,
+
+    If(
+        Statut_Emission = 'Emise'
+        AND IsNum(Date_Emission)
+        AND Date_Emission <= Date_Arrete_Hist,
+        1, 0
+    ) AS Flag_Emise_Hist
+
+RESIDENT Primes_Hist_TMP;
+
+DROP TABLE Primes_Hist_TMP;
+
+// ============================================================
+// 02.04 - PRIMES EMISES ET ACQUISES
+// ============================================================
+
+Primes_Hist_CALC2:
+NoConcatenate
+LOAD
+    *,
+
+    If(
+        Flag_Emise_Hist = 1,
+        Montant_Prime,
+        0
+    ) AS Prime_Emise_Hist,
+
+    If(
+        Nb_Jours_Couverture_Hist > 0,
+        Round(
+            Montant_Prime
+            * Nb_Jours_Acquis_Hist
+            / Nb_Jours_Couverture_Hist,
+            1/100
+        ),
+        Null()
+    ) AS Prime_Acquise_Hist
+
+RESIDENT Primes_Hist_CALC;
+
+DROP TABLE Primes_Hist_CALC;
+
+// ============================================================
+// 02.05 - CALCUL PENA ET PANE
+// ============================================================
+
+Primes_Historique:
+NoConcatenate
+LOAD
+    ID_Prime_Hist,
+    ID_Contrat_Hist,
+    Date_Arrete_Hist,
+
+    MonthName(Date_Arrete_Hist) AS Mois_Arrete_Hist,
+
+    Prime_Emise_Hist,
+    Prime_Acquise_Hist,
+
+    If(
+        Flag_Emise_Hist = 1,
+        Round(
+            Prime_Emise_Hist - Prime_Acquise_Hist,
+            1/100
+        ),
+        0
+    ) AS PENA_Hist,
+
+    If(
+        Flag_Emise_Hist = 0,
+        Prime_Acquise_Hist,
+        0
+    ) AS PANE_Hist
+
+RESIDENT Primes_Hist_CALC2;
+
+DROP TABLE Primes_Hist_CALC2;
+
+LET vNbPrimesHistorique = NoOfRows('Primes_Historique');
+
+TRACE NOMBRE PRIMES HISTORIQUES : $(vNbPrimesHistorique);
+
+TRACE FIN HISTORISATION PRIMES;

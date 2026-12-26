@@ -1,0 +1,97 @@
+// ============================================
+// 01_primes.qvs
+// ============================================
+
+TRACE === DEBUT TRANSFORMATION PRIMES ===;
+
+Primes_TMP:
+NoConcatenate
+LOAD
+    *,
+    Date($(vDateArrete), 'DD/MM/YYYY') AS Date_Arrete,
+
+    Fin_Couverture - Debut_Couverture + 1
+        AS Nb_Jours_Couverture,
+
+    RangeMax(
+        0,
+        RangeMin(Fin_Couverture, $(vDateArrete))
+        - Debut_Couverture + 1
+    ) AS Nb_Jours_Acquis,
+
+    If(
+        Statut_Emission = 'Emise'
+        AND IsNum(Date_Emission)
+        AND Date_Emission <= $(vDateArrete),
+        1,
+        0
+    ) AS Flag_Emise
+
+RESIDENT Primes;
+
+DROP TABLE Primes;
+
+
+Primes_CALC:
+NoConcatenate
+LOAD
+    *,
+
+    If(
+        Nb_Jours_Couverture > 0,
+        Nb_Jours_Acquis / Nb_Jours_Couverture,
+        Null()
+    ) AS Taux_Acquisition,
+
+    If(
+        Flag_Emise = 1,
+        Montant_Prime,
+        0
+    ) AS Prime_Emise,
+
+    If(
+        Nb_Jours_Couverture > 0,
+        Round(
+            Montant_Prime
+            * Nb_Jours_Acquis
+            / Nb_Jours_Couverture,
+            1/100
+        ),
+        Null()
+    ) AS Prime_Acquise
+
+RESIDENT Primes_TMP;
+
+DROP TABLE Primes_TMP;
+
+
+Primes:
+NoConcatenate
+LOAD
+    *,
+
+    If(
+        Flag_Emise = 1,
+        Round(Montant_Prime - Prime_Acquise, 1/100),
+        0
+    ) AS PENA,
+
+    If(
+        Flag_Emise = 0,
+        Prime_Acquise,
+        0
+    ) AS PANE
+
+RESIDENT Primes_CALC;
+
+DROP TABLE Primes_CALC;
+
+
+LET vNbPrimes = NoOfRows('Primes');
+
+TRACE ============================================;
+TRACE DATE ARRETE   : $(vDateArreteLib);
+TRACE NOMBRE PRIMES : $(vNbPrimes);
+TRACE ============================================;
+
+TRACE === FIN TRANSFORMATION PRIMES ===;
