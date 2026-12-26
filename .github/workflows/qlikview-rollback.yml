@@ -38,8 +38,8 @@ jobs:
     env:
       TARGET: ${{ inputs.environment }}
       ROLLBACK_REASON: ${{ inputs.reason }}
-      VERSION: ${{ inputs.version }}
-      ACTION_MODE: ${{ inputs.mode }}
+      QLIK_RELEASE_INPUT: ${{ inputs.version }}
+      QLIK_MODE_INPUT: ${{ inputs.mode }}
       MODE: ${{ vars.DEPLOY_ENV }}
       FOLDER: ${{ vars.DEPLOY_FOLDER }}
     steps:
@@ -52,7 +52,17 @@ jobs:
           $stage = $env:TARGET
           if (!$map.ContainsKey($stage) -or $env:MODE -cne $stage -or $env:FOLDER -ine $map[$stage]) { throw 'Invalid environment configuration' }
           if ($env:GITHUB_REF -cne 'refs/heads/main' -or (whoami.exe) -ine 'JUDICAEL\svc-qlik-runner') { throw 'Invalid branch or runner account' }
-          if ($env:VERSION -cnotmatch '\Abuild-\d+-\d+\z' -or $env:ACTION_MODE -cnotin @('simulation','rollback')) { throw 'Invalid input' }
+          Write-Host 'Rollback v2.1 - input checks'
+          $requestedVersion = ([string]$env:QLIK_RELEASE_INPUT).Trim()
+          $requestedMode = ([string]$env:QLIK_MODE_INPUT).Trim()
+          if ($requestedMode -cnotin @('simulation','rollback')) {
+              throw 'Invalid mode: choose simulation or rollback (lowercase).'
+          }
+          if (!$requestedVersion) { throw 'Missing version: enter build-ID-ATTEMPT.' }
+          if ($requestedVersion -cnotmatch '\Abuild-[0-9]+-[0-9]+\z') {
+              throw 'Invalid version: expected build-ID-ATTEMPT with ASCII hyphens, no quotes or path.'
+          }
+          Write-Host "Validated inputs: $stage / $requestedMode / $requestedVersion"
           function Assert-Plain($path) {
               $item = Get-Item -LiteralPath $path -Force
               if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Reparse point: $path" }
@@ -115,7 +125,7 @@ jobs:
           }
           $clock = [Diagnostics.Stopwatch]::StartNew()
           $started = [DateTime]::UtcNow.ToString('o')
-          $real = $env:ACTION_MODE -ceq 'rollback'
+          $real = $requestedMode -ceq 'rollback'
           $id = "rollback-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           if ($id -cnotmatch '\Arollback-[0-9]+-[0-9]+\z') { throw 'Invalid run ID' }
           $audit = Join-Path $dest "$id.audit.json"
@@ -127,9 +137,9 @@ jobs:
           $record = [ordered]@{
               schema_version = 2
               environment = $stage
-              mode = $env:ACTION_MODE
+              mode = $requestedMode
               previous = $null
-              target = $env:VERSION
+              target = $requestedVersion
               observed_after = $null
               actor = $env:GITHUB_ACTOR
               triggering_actor = $env:GITHUB_TRIGGERING_ACTOR
@@ -164,24 +174,24 @@ jobs:
               if ($real -and (!$reason -or $reason.Length -gt 300)) { throw 'Reason required (1-300 characters)' }
               Assert-Plain (Join-Path $dest $old)
               $record.integrity_check = 'FAIL'
-              Verify-Release $env:VERSION
+              Verify-Release $requestedVersion
               $record.integrity_check = 'PASS'
-              Write-Host "Validated $stage : $old -> $env:VERSION"
+              Write-Host "Validated $stage : $old -> $requestedVersion"
               $record.pointer_check = 'FAIL'
               if ((Read-Pointer $current) -cne $old) { throw 'CURRENT changed concurrently' }
-              if (!$real -or $old -ceq $env:VERSION) {
+              if (!$real -or $old -ceq $requestedVersion) {
                   $record.observed_after = $old
                   $record.pointer_check = 'PASS'
                   $record.status = if ($real) { 'NO_CHANGE' } else { 'SIMULATED' }
                   Write-Host 'No changes made'
               } else {
-                  Write-NewFile $tmp $env:VERSION
+                  Write-NewFile $tmp $requestedVersion
                   if ((Read-Pointer $current) -cne $old) { throw 'CURRENT changed concurrently' }
                   [IO.File]::Replace($tmp,$current,$backup)
                   $record.pointer_replaced = $true
                   $record.backup_file = [IO.Path]::GetFileName($backup)
                   $record.observed_after = Read-Pointer $current
-                  if ($record.observed_after -cne $env:VERSION) { throw 'Pointer verification failed' }
+                  if ($record.observed_after -cne $requestedVersion) { throw 'Pointer verification failed' }
                   $record.pointer_check = 'PASS'
                   $record.backup_check = 'FAIL'
                   if ((Read-Pointer $backup) -cne $old) { throw 'Backup verification failed' }
@@ -211,5 +221,5 @@ jobs:
               }
           }
           if ($record.status -ceq 'SUCCESS') {
-              Write-Host "POINTER RESTORED: $stage $old -> $env:VERSION; backup=$backup; audit=$audit"
+              Write-Host "POINTER RESTORED: $stage $old -> $requestedVersion; backup=$backup; audit=$audit"
           }
