@@ -30,3 +30,7 @@ __pycache__/
 
 # Brouillon local non versionné
 app/demo_pair.qvw
+
+# QlikView - Livraisons et versions deployees
+/deployments/
+
