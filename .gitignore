@@ -34,3 +34,6 @@ app/demo_pair.qvw
 # QlikView - Livraisons et versions deployees
 /deployments/
 
+
+# QlikView - Diagnostic local
+/app/Diagnostic_Reporting.qvw
