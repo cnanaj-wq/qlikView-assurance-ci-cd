@@ -1,0 +1,22 @@
+name: QlikView Runner Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-runner:
+    name: Test du runner Windows
+    runs-on: [self-hosted, Windows, X64, qlikview]
+    timeout-minutes: 5
+
+    steps:
+      - name: Verification du runner
+        shell: powershell
+        run: |
+          Write-Host "Machine : $env:COMPUTERNAME"
+          Write-Host "Runner : $env:RUNNER_NAME"
+          Write-Host "OS : $env:RUNNER_OS"
+          Write-Host "RUNNER TEST : PASS"
