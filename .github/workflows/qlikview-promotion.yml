@@ -1,0 +1,160 @@
+name: QlikView Promotion
+"on":
+  workflow_dispatch:
+    inputs:
+      jusqua:
+        description: Dernier environnement inclus
+        type: choice
+        required: true
+        default: DEV
+        options: [DEV, UAT, PPROD, PROD]
+permissions:
+  contents: read
+concurrency:
+  group: qlikview-promotion
+  cancel-in-progress: false
+jobs:
+  dev:
+    if: github.ref == 'refs/heads/main' && (inputs.jusqua == 'DEV' || inputs.jusqua == 'UAT' || inputs.jusqua == 'PPROD' || inputs.jusqua == 'PROD')
+    environment: DEV
+    runs-on: [self-hosted, Windows, X64, qlikview]
+    timeout-minutes: 20
+    concurrency: qlikview-files-DEV
+    outputs:
+      identity: ${{ steps.deploy.outputs.identity }}
+    env:
+      TARGET: DEV
+      PREVIOUS: ''
+    steps: &promotion
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: source
+          persist-credentials: false
+      - name: Livraison et rechargements
+        id: deploy
+        shell: powershell
+        env:
+          MODE: ${{ vars.DEPLOY_ENV }}
+          FOLDER: ${{ vars.DEPLOY_FOLDER }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-StrictMode -Version Latest
+          $map = @{DEV='01_dev';UAT='02_uat';PPROD='03_pprod';PROD='04_prod'}
+          $stage = $env:TARGET
+          if ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:MODE -cne $stage -or $env:FOLDER -ine $map[$stage]) { throw "Configuration incorrecte pour $stage" }
+          if ((whoami.exe) -ine 'JUDICAEL\svc-qlik-runner') { throw 'Compte runner inattendu' }
+          $exe = 'C:\Program Files\QlikView\Qv.exe'
+          $base = 'C:\pair programming'
+          $root = "$base\deployments"
+          $dest = Join-Path $root $map[$stage]
+          $src = "$env:GITHUB_WORKSPACE\source"
+          function Assert-Plain($path) {
+              $item = Get-Item -LiteralPath $path -Force
+              if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Lien refuse $path" }
+          }
+          foreach ($path in @($base,$root,$dest,$src,$exe)) { Assert-Plain $path }
+          $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $work = "$dest\.pending-$name"
+          $release = "$dest\$name"
+          $current = "$dest\CURRENT.txt"
+          if (Test-Path -LiteralPath $current) {
+              Assert-Plain $current
+              $old = [IO.File]::ReadAllText($current).Trim()
+              if ($old -notmatch '\Abuild-\d+-\d+\z') { throw 'CURRENT inconnu' }
+              Assert-Plain "$dest\$old"
+          }
+          if (Test-Path -LiteralPath $release) { throw 'Version deja presente' }
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $payload = @('app\01_Assurance_ETL.qvw','app\02_Assurance_Reporting.qvw','scripts\00_config\00_environnement.qvs','scripts\01_extract\01_inline.qvs','scripts\02_transform\01_primes.qvs','scripts\02_transform\02_historique_primes.qvs','scripts\03_load\01_store_qvd.qvs','scripts\03_load\02_store_historique_primes.qvs','tests\01_controle_primes.qvs','tests\02_controle_historique_primes.qvs')
+          $hashes = foreach ($rel in $payload) {
+              $file = "$src\$rel"
+              $part = $src
+              foreach ($segment in $rel.Split('\')) { $part = Join-Path $part $segment; Assert-Plain $part }
+              if ((Get-Item -LiteralPath $file).Length -le 0) { throw "Vide $rel" }
+              $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+              [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$work\$rel"))
+              [IO.File]::Copy($file,"$work\$rel",$false)
+              if ((Get-FileHash -LiteralPath "$work\$rel").Hash -ne $hash) { throw "Copie $rel" }
+              "$hash  $rel"
+          }
+          $hashes | Set-Content -LiteralPath "$work\source.sha256" -Encoding ASCII
+          $identity = (Get-FileHash -LiteralPath "$work\source.sha256").Hash
+          if ($stage -ne 'DEV' -and $env:PREVIOUS -cne $identity) { throw 'Sources differentes du job precedent' }
+          "identity=$identity" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          $cfg = "$work\scripts\00_config\00_environnement.qvs"
+          $enc = [Text.Encoding]::GetEncoding(28591)
+          $text = $enc.GetString([IO.File]::ReadAllBytes($cfg))
+          $pattern = '(?m)^SET vEnvironment = DEV;[ \t]*(?=\r?$)'
+          if ([regex]::Matches($text,$pattern).Count -ne 1) { throw 'Configuration source inattendue' }
+          [IO.File]::WriteAllBytes($cfg,$enc.GetBytes(($text -replace $pattern,"SET vEnvironment = $stage;")))
+          [void][IO.Directory]::CreateDirectory("$work\data\qvd")
+          [void][IO.Directory]::CreateDirectory("$work\logs")
+          function Invoke-Reload($doc) {
+              $app = "$work\app\$doc.qvw"
+              $proc = Start-Process -FilePath $exe -ArgumentList ('/r "'+$app+'"') -WorkingDirectory "$work\app" -PassThru
+              if (!$proc.WaitForExit(300000)) { throw "Delai depasse, verifier PID $($proc.Id)" }
+              if ($proc.ExitCode -ne 0) { throw "Echec $doc code $($proc.ExitCode)" }
+              $log = Get-Content -LiteralPath "$app.log" -Raw
+              if ($log -notmatch '(?i)(Ex.cution termin.e|Execution finished)\.?\s*$') { throw "Fin absente $doc" }
+              return $log
+          }
+          $etl = Invoke-Reload '01_Assurance_ETL'
+          foreach ($i in 1..6) {
+              if ($etl -notmatch "(?m)^\S+\s+\d+\s+\[PASS\] DQ0$i\b") { throw "DQ0$i" }
+          }
+          if ([regex]::Matches($etl,'(?m)^\S+\s+\d+\s+STATUT GLOBAL\s*:\s*PASS\b').Count -ne 2) { throw 'Statuts ETL' }
+          foreach ($q in 'Clients','Contrats','Sinistres','Primes','Primes_Historique') {
+              if ((Get-Item -LiteralPath "$work\data\qvd\$q.qvd").Length -le 0) { throw "QVD $q" }
+          }
+          $report = Invoke-Reload '02_Assurance_Reporting'
+          foreach ($check in 'CLIENTS\s*:\s*5\b','CONTRATS\s*:\s*6\b','SINISTRES\s*:\s*5\b','PRIMES\s*:\s*8\b','FIN CHARGEMENT REPORTING') {
+              if ($report -notmatch "(?m)^\S+\s+\d+\s+$check") { throw "Reporting $check" }
+          }
+          if ($report -notmatch '(?is)Primes_historique\.qvd[^\r\n]*\r?\n[^\r\n]*\r?\n\S+\s+48 lignes r.cup.r.es') { throw 'Historique attendu 48' }
+          @{commit=$env:GITHUB_SHA;environment=$stage;source=$identity;actor=$env:GITHUB_ACTOR;utc=[datetime]::UtcNow.ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath "$work\deploy.json" -Encoding UTF8
+          [IO.Directory]::Move($work,$release)
+          $tmp = "$dest\$name.tmp"
+          New-Item -Path $tmp -ItemType File -Value $name | Out-Null
+          if (Test-Path -LiteralPath $current) { [IO.File]::Replace($tmp,$current,"$dest\before-$name.txt") }
+          else { [IO.File]::Move($tmp,$current) }
+          Write-Host "DEPLOY OK $stage $release $identity"
+  uat:
+    needs: dev
+    if: github.ref == 'refs/heads/main' && (inputs.jusqua == 'UAT' || inputs.jusqua == 'PPROD' || inputs.jusqua == 'PROD')
+    environment: UAT
+    runs-on: [self-hosted, Windows, X64, qlikview]
+    timeout-minutes: 20
+    concurrency: qlikview-files-UAT
+    outputs:
+      identity: ${{ steps.deploy.outputs.identity }}
+    env:
+      TARGET: UAT
+      PREVIOUS: ${{ needs.dev.outputs.identity }}
+    steps: *promotion
+  pprod:
+    needs: uat
+    if: github.ref == 'refs/heads/main' && (inputs.jusqua == 'PPROD' || inputs.jusqua == 'PROD')
+    environment: PPROD
+    runs-on: [self-hosted, Windows, X64, qlikview]
+    timeout-minutes: 20
+    concurrency: qlikview-files-PPROD
+    outputs:
+      identity: ${{ steps.deploy.outputs.identity }}
+    env:
+      TARGET: PPROD
+      PREVIOUS: ${{ needs.uat.outputs.identity }}
+    steps: *promotion
+  prod:
+    needs: pprod
+    if: github.ref == 'refs/heads/main' && (inputs.jusqua == 'PROD')
+    environment: PROD
+    runs-on: [self-hosted, Windows, X64, qlikview]
+    timeout-minutes: 20
+    concurrency: qlikview-files-PROD
+    outputs:
+      identity: ${{ steps.deploy.outputs.identity }}
+    env:
+      TARGET: PROD
+      PREVIOUS: ${{ needs.pprod.outputs.identity }}
+    steps: *promotion
