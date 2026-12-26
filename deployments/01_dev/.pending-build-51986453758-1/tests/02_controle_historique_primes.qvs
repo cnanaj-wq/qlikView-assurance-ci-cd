@@ -1,0 +1,85 @@
+// ============================================================
+// CONTROLES QUALITE - HISTORIQUE PRIMES
+// ============================================================
+
+TRACE DEBUT CONTROLES QUALITE HISTORIQUE;
+
+Controle_Hist_TMP:
+LOAD
+    Count(1) AS Nb_Lignes,
+
+    Count(DISTINCT
+        ID_Prime_Hist & '|' & Num(Date_Arrete_Hist)
+    ) AS Nb_Cles,
+
+    Count(DISTINCT Date_Arrete_Hist) AS Nb_Arretes,
+
+    Sum(
+        If(
+            NOT IsNum(Prime_Emise_Hist)
+            OR NOT IsNum(Prime_Acquise_Hist)
+            OR NOT IsNum(PENA_Hist)
+            OR NOT IsNum(PANE_Hist)
+            OR Round(
+                Prime_Emise_Hist
+                - PENA_Hist
+                + PANE_Hist
+                - Prime_Acquise_Hist,
+                1/100
+            ) <> 0,
+            1, 0
+        )
+    ) AS Nb_Ecarts,
+
+    Round(Sum(If(
+        Date_Arrete_Hist = $(vDateArrete),
+        Prime_Emise_Hist, 0
+    )) * 100) AS PE_Juin,
+
+    Round(Sum(If(
+        Date_Arrete_Hist = $(vDateArrete),
+        Prime_Acquise_Hist, 0
+    )) * 100) AS PA_Juin,
+
+    Round(Sum(If(
+        Date_Arrete_Hist = $(vDateArrete),
+        PENA_Hist, 0
+    )) * 100) AS PENA_Juin,
+
+    Round(Sum(If(
+        Date_Arrete_Hist = $(vDateArrete),
+        PANE_Hist, 0
+    )) * 100) AS PANE_Juin
+
+RESIDENT Primes_Historique;
+
+LET vHist_Lignes = Peek('Nb_Lignes', 0, 'Controle_Hist_TMP');
+LET vHist_Cles = Peek('Nb_Cles', 0, 'Controle_Hist_TMP');
+LET vHist_Arretes = Peek('Nb_Arretes', 0, 'Controle_Hist_TMP');
+LET vHist_Ecarts = Peek('Nb_Ecarts', 0, 'Controle_Hist_TMP');
+
+LET vHist_PE = Peek('PE_Juin', 0, 'Controle_Hist_TMP');
+LET vHist_PA = Peek('PA_Juin', 0, 'Controle_Hist_TMP');
+LET vHist_PENA = Peek('PENA_Juin', 0, 'Controle_Hist_TMP');
+LET vHist_PANE = Peek('PANE_Juin', 0, 'Controle_Hist_TMP');
+
+LET vHist_Statut = 'FAIL';
+
+IF $(vHist_Lignes) = 48 AND $(vHist_Cles) = 48 AND $(vHist_Arretes) = 6 AND $(vHist_Ecarts) = 0 AND $(vHist_PE) = 180000 AND $(vHist_PA) = 160753 AND $(vHist_PENA) = 54247 AND $(vHist_PANE) = 35000 THEN
+
+    LET vHist_Statut = 'PASS';
+
+END IF;
+
+TRACE ========================================================;
+TRACE SYNTHESE DATA QUALITY HISTORIQUE;
+TRACE NOMBRE LIGNES   : $(vHist_Lignes);
+TRACE CLES UNIQUES    : $(vHist_Cles);
+TRACE NOMBRE ARRETES  : $(vHist_Arretes);
+TRACE ECARTS          : $(vHist_Ecarts);
+TRACE STATUT GLOBAL   : $(vHist_Statut);
+TRACE ========================================================;
+
+DROP TABLE Controle_Hist_TMP;
+
+TRACE FIN CONTROLES QUALITE HISTORIQUE;

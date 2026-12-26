@@ -103,18 +103,32 @@ jobs:
               return $log
           }
           $etl = Invoke-Reload '01_Assurance_ETL'
-          foreach ($i in 1..6) {
-              if ($etl -notmatch "(?m)^\S+\s+\d+\s+\[PASS\] DQ0$i\b") { throw "DQ0$i" }
+          # Match emitted results only. Ignore script echoes (TRACE, LET, IF).
+          $prefix = '(?m)^[ \t]*\d{8}T\S+[ \t]+\d+[ \t]+'
+          if ($etl -match ($prefix + '\[(FAIL|SKIP)\][ \t]+(DQ\d+)\b')) {
+              throw "Controle $($Matches[2]) : $($Matches[1])"
           }
-          if ([regex]::Matches($etl,'(?m)^\S+\s+\d+\s+STATUT GLOBAL\s*:\s*PASS\b').Count -ne 2) { throw 'Statuts ETL' }
+          foreach ($i in 1..6) {
+              $id = 'DQ0' + $i
+              $count = [regex]::Matches($etl, $prefix + '\[PASS\][ \t]+' + $id + '\b').Count
+              if ($count -ne 1) { throw "$id : 1 resultat PASS attendu, trouve $count" }
+              Write-Host "[PASS] $id"
+          }
+          $states = [regex]::Matches($etl, $prefix + 'STATUT GLOBAL[ \t]*:[ \t]*([^\r\n]*)')
+          if ($states.Count -ne 2) { throw "Statuts ETL : 2 attendus, trouves $($states.Count)" }
+          foreach ($state in $states) {
+              if ($state.Groups[1].Value.Trim() -cne 'PASS') { throw 'Statut global ETL non conforme' }
+          }
+          if ($etl -notmatch ($prefix + 'FIN DU CHARGEMENT ETL[ \t]*\r?$')) { throw 'ETL incomplet' }
+          Write-Host 'QUALITY GATE ETL : PASS'
           foreach ($q in 'Clients','Contrats','Sinistres','Primes','Primes_Historique') {
               if ((Get-Item -LiteralPath "$work\data\qvd\$q.qvd").Length -le 0) { throw "QVD $q" }
           }
           $report = Invoke-Reload '02_Assurance_Reporting'
           foreach ($check in 'CLIENTS\s*:\s*5\b','CONTRATS\s*:\s*6\b','SINISTRES\s*:\s*5\b','PRIMES\s*:\s*8\b','FIN CHARGEMENT REPORTING') {
-              if ($report -notmatch "(?m)^\S+\s+\d+\s+$check") { throw "Reporting $check" }
+              if ($report -notmatch ($prefix + $check)) { throw "Reporting $check" }
           }
-          if ($report -notmatch '(?is)Primes_historique\.qvd[^\r\n]*\r?\n[^\r\n]*\r?\n\S+\s+48 lignes r.cup.r.es') { throw 'Historique attendu 48' }
+          if ($report -notmatch '(?is)Primes_historique\.qvd[^\r\n]*\r?\n[^\r\n]*\r?\n[ \t]*\S+[ \t]+48 lignes r.cup.r.es') { throw 'Historique attendu 48' }
           @{commit=$env:GITHUB_SHA;environment=$stage;source=$identity;actor=$env:GITHUB_ACTOR;utc=[datetime]::UtcNow.ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath "$work\deploy.json" -Encoding UTF8
           . $manifestScript
           if (!(Test-Path -LiteralPath "$work\release.sha256" -PathType Leaf)) { throw 'Manifeste absent' }
