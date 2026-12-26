@@ -1,0 +1,115 @@
+name: QlikView Rollback
+run-name: Rollback ${{ inputs.environment }} / ${{ inputs.mode }} / ${{ inputs.version }}
+'on':
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environnement cible
+        type: choice
+        options: [DEV, UAT, PPROD, PROD]
+        default: DEV
+        required: true
+      version:
+        description: Version cible (build-ID-ATTEMPT)
+        type: string
+        required: true
+      mode:
+        description: Simulation ou restauration du pointeur
+        type: choice
+        options: [simulation, rollback]
+        default: simulation
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: qlikview-promotion
+  cancel-in-progress: false
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/main'
+    environment: ${{ inputs.environment }}
+    runs-on: [self-hosted, Windows, X64, qlikview]
+    timeout-minutes: 10
+    concurrency: qlikview-files-${{ inputs.environment }}
+    env:
+      TARGET: ${{ inputs.environment }}
+      VERSION: ${{ inputs.version }}
+      ACTION_MODE: ${{ inputs.mode }}
+      MODE: ${{ vars.DEPLOY_ENV }}
+      FOLDER: ${{ vars.DEPLOY_FOLDER }}
+    steps:
+      - name: Verify and restore release pointer
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-StrictMode -Version Latest
+          $map = @{DEV='01_dev';UAT='02_uat';PPROD='03_pprod';PROD='04_prod'}
+          $stage = $env:TARGET
+          if (!$map.ContainsKey($stage) -or $env:MODE -cne $stage -or $env:FOLDER -ine $map[$stage]) { throw 'Invalid environment configuration' }
+          if ($env:GITHUB_REF -cne 'refs/heads/main' -or (whoami.exe) -ine 'JUDICAEL\svc-qlik-runner') { throw 'Invalid branch or runner account' }
+          if ($env:VERSION -cnotmatch '\Abuild-\d+-\d+\z' -or $env:ACTION_MODE -cnotin @('simulation','rollback')) { throw 'Invalid input' }
+          function Assert-Plain($path) {
+              $item = Get-Item -LiteralPath $path -Force
+              if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Reparse point: $path" }
+          }
+          $base = 'C:\pair programming'
+          $root = Join-Path $base 'deployments'
+          $dest = Join-Path $root $map[$stage]
+          $current = Join-Path $dest 'CURRENT.txt'
+          foreach ($p in @($base,$root,$dest,$current)) { Assert-Plain $p }
+          $old = [IO.File]::ReadAllText($current).Trim()
+          if ($old -cnotmatch '\Abuild-\d+-\d+\z') { throw 'Invalid CURRENT' }
+          function Verify-Release($version) {
+              $dir = Join-Path $dest $version
+              Assert-Plain $dir
+              $meta = Join-Path $dir 'deploy.json'
+              $manifest = Join-Path $dir 'release.sha256'
+              foreach ($p in @($meta,$manifest)) { Assert-Plain $p }
+              $info = Get-Content -LiteralPath $meta -Raw | ConvertFrom-Json
+              if ($info.environment -cne $stage -or $info.commit -notmatch '\A[0-9a-f]{40}\z') { throw 'Invalid deployment metadata' }
+              $required = @('deploy.json','source.sha256','app\01_Assurance_ETL.qvw','app\02_Assurance_Reporting.qvw','data\qvd\Clients.qvd','data\qvd\Contrats.qvd','data\qvd\Sinistres.qvd','data\qvd\Primes.qvd','data\qvd\Primes_Historique.qvd')
+              $seen = @{}
+              foreach ($line in Get-Content -LiteralPath $manifest) {
+                  if ($line -notmatch '\A([0-9a-fA-F]{64})  ([A-Za-z0-9_. -]+(?:\\[A-Za-z0-9_. -]+)*)\z') { throw 'Invalid manifest entry' }
+                  $hash = $Matches[1]; $rel = $Matches[2]
+                  if ($seen.ContainsKey($rel) -or $rel -ieq 'release.sha256') { throw 'Duplicate or self-reference' }
+                  $p = $dir
+                  foreach ($segment in $rel.Split('\')) {
+                      if ($segment -in @('.','..') -or $segment.EndsWith('.') -or $segment.EndsWith(' ')) { throw 'Unsafe path' }
+                      $p = Join-Path $p $segment; Assert-Plain $p
+                  }
+                  if (!(Test-Path -LiteralPath $p -PathType Leaf) -or (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ine $hash) { throw "Integrity failure: $rel" }
+                  $seen[$rel] = $true
+              }
+              foreach ($rel in $required) { if (!$seen.ContainsKey($rel)) { throw "Missing manifest entry: $rel" } }
+              # Walk without following directory links; reject unlisted files.
+              $queue = New-Object 'System.Collections.Generic.Queue[string]'
+              $queue.Enqueue($dir)
+              while ($queue.Count -gt 0) {
+                  foreach ($item in Get-ChildItem -LiteralPath ($queue.Dequeue()) -Force) {
+                      Assert-Plain $item.FullName
+                      if ($item.PSIsContainer) { $queue.Enqueue($item.FullName) }
+                      else {
+                          $rel = $item.FullName.Substring($dir.Length + 1)
+                          if ($rel -ine 'release.sha256' -and !$seen.ContainsKey($rel)) { throw "Unlisted file: $rel" }
+                      }
+                  }
+              }
+          }
+          Verify-Release $env:VERSION
+          Assert-Plain (Join-Path $dest $old)
+          Write-Host "Validated $stage : $old -> $env:VERSION"
+          if ($env:ACTION_MODE -eq 'simulation' -or $old -ceq $env:VERSION) { Write-Host 'No changes made'; return }
+          # Fail closed until the actual QlikView consumer integration is verified.
+          if ($stage -ne 'DEV') { throw 'Real rollback locked outside DEV until acceptance testing' }
+          $id = "rollback-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $tmp = Join-Path $dest "$id.tmp"
+          $backup = Join-Path $dest "$id.before.txt"
+          $audit = Join-Path $dest "$id.audit.json"
+          foreach ($p in @($tmp,$backup,$audit)) { if (Test-Path -LiteralPath $p) { throw 'Rollback record already exists' } }
+          @{environment=$stage;previous=$old;target=$env:VERSION;actor=$env:GITHUB_ACTOR;utc=[datetime]::UtcNow.ToString('o');status='requested'} | ConvertTo-Json | Set-Content -LiteralPath $audit -Encoding UTF8
+          [IO.File]::WriteAllText($tmp,$env:VERSION,[Text.Encoding]::ASCII)
+          if ([IO.File]::ReadAllText($current).Trim() -cne $old) { throw 'CURRENT changed concurrently' }
+          [IO.File]::Replace($tmp,$current,$backup)
+          if ([IO.File]::ReadAllText($current).Trim() -cne $env:VERSION) { throw 'Pointer verification failed' }
+          Write-Host "POINTER RESTORED: $stage $old -> $env:VERSION; backup=$backup; audit=$audit"

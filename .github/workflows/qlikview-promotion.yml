@@ -1,5 +1,6 @@
 name: QlikView Promotion
-"on":
+run-name: Promotion QlikView - ${{ inputs.jusqua }}
+'on':
   workflow_dispatch:
     inputs:
       jusqua:
@@ -54,6 +55,8 @@ jobs:
               if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Lien refuse $path" }
           }
           foreach ($path in @($base,$root,$dest,$src,$exe)) { Assert-Plain $path }
+          $manifestScript = "$src\scripts\deployment\promotion-manifest.ps1"
+          foreach ($path in @("$src\scripts","$src\scripts\deployment",$manifestScript)) { Assert-Plain $path }
           $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           $work = "$dest\.pending-$name"
           $release = "$dest\$name"
@@ -113,6 +116,8 @@ jobs:
           }
           if ($report -notmatch '(?is)Primes_historique\.qvd[^\r\n]*\r?\n[^\r\n]*\r?\n\S+\s+48 lignes r.cup.r.es') { throw 'Historique attendu 48' }
           @{commit=$env:GITHUB_SHA;environment=$stage;source=$identity;actor=$env:GITHUB_ACTOR;utc=[datetime]::UtcNow.ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath "$work\deploy.json" -Encoding UTF8
+          . $manifestScript
+          if (!(Test-Path -LiteralPath "$work\release.sha256" -PathType Leaf)) { throw 'Manifeste absent' }
           [IO.Directory]::Move($work,$release)
           $tmp = "$dest\$name.tmp"
           New-Item -Path $tmp -ItemType File -Value $name | Out-Null
