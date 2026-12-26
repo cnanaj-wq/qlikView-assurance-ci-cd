@@ -1,0 +1,65 @@
+name: QlikView Deploy - Simulation
+run-name: Simulation QlikView - ${{ inputs.target_environment }}
+
+"on":
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: Environnement à contrôler
+        type: choice
+        required: true
+        default: DEV
+        options: [DEV, UAT, PPROD, PROD]
+
+permissions: {}
+
+jobs:
+  preflight:
+    name: Contrôle en lecture seule
+    runs-on: [self-hosted, Windows, X64, qlikview]
+    timeout-minutes: 5
+    environment: ${{ inputs.target_environment }}
+    steps:
+      - name: Vérifier les variables et le dossier de destination
+        shell: powershell
+        env:
+          TARGET_ENV: ${{ inputs.target_environment }}
+          DEPLOY_ENV: ${{ vars.DEPLOY_ENV }}
+          DEPLOY_FOLDER: ${{ vars.DEPLOY_FOLDER }}
+          DEPLOY_ROOT: 'C:\pair programming\deployments'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folders = @{
+              DEV   = '01_dev'
+              UAT   = '02_uat'
+              PPROD = '03_pprod'
+              PROD  = '04_prod'
+          }
+          $target = $env:TARGET_ENV
+          if ($target -cnotin $folders.Keys) {
+              throw 'Environnement inconnu'
+          }
+          if ($env:DEPLOY_ENV -cne $target) {
+              throw "DEPLOY_ENV absent ou incorrect pour $target"
+          }
+          $folder = $folders[$target]
+          if ($env:DEPLOY_FOLDER -ine $folder) {
+              throw "DEPLOY_FOLDER absent ou incorrect pour $target. Attendu : $folder"
+          }
+
+          # Construire le chemin uniquement avec le nom autorise.
+          $root = $env:DEPLOY_ROOT
+          $destination = Join-Path -Path $root -ChildPath $folder
+          foreach ($path in @($root, $destination)) {
+              $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+              if (-not $item.PSIsContainer) {
+                  throw "Dossier attendu : $path"
+              }
+              if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                  throw "Lien ou jonction refuse : $path"
+              }
+          }
+          Write-Host "ENVIRONMENT : $target"
+          Write-Host "DESTINATION : $destination"
+          Write-Host 'CONFIGURATION CHECK : PASS'
+          Write-Host 'SIMULATION - Aucun fichier copie ou recharge.'
