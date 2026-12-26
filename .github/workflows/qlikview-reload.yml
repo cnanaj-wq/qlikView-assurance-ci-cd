@@ -1,59 +1,76 @@
-name: QlikView Reload - TEST
-
+name: QlikView Reload
 on:
   workflow_dispatch:
-
+    inputs:
+      target_environment:
+        description: "Environnement cible"
+        required: true
+        type: choice
+        default: TEST
+        options:
+          - TEST
+          - DEV
 permissions:
   contents: read
-
 concurrency:
   group: qlikview-test
   cancel-in-progress: false
-
 jobs:
   reload-test:
-    name: QlikView - TEST
+    name: QlikView - ${{ inputs.target_environment }}
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Windows, X64, qlikview]
     timeout-minutes: 15
-    environment: TEST
-
+    environment: ${{ inputs.target_environment }}
     defaults:
       run:
         shell: powershell
-
+        working-directory: environments/${{ inputs.target_environment }}
     env:
       QLIKVIEW_EXE: 'C:\Program Files\QlikView\Qv.exe'
-
+      DEPLOY_ENV: ${{ inputs.target_environment }}
     steps:
       - name: Checkout repository
+        id: checkout
         uses: actions/checkout@v5
         with:
           persist-credentials: false
-
+          path: environments/${{ inputs.target_environment }}
+      - name: Preparation environnement
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:DEPLOY_ENV -cnotin @("TEST", "DEV")) {
+            throw "Environnement interdit"
+          }
+          $config = (Resolve-Path "scripts\00_config\00_environnement.qvs").Path
+          $encoding = [System.Text.Encoding]::GetEncoding(28591)
+          $content = $encoding.GetString([IO.File]::ReadAllBytes($config))
+          $pattern = '(?m)^SET vEnvironment = DEV;[ \t]*\r?$'
+          if ([regex]::Matches($content, $pattern).Count -ne 1) {
+            throw "Configuration environnement inattendue"
+          }
+          $content = [regex]::Replace($content, $pattern, "SET vEnvironment = $($env:DEPLOY_ENV);")
+          [IO.File]::WriteAllBytes($config, $encoding.GetBytes($content))
+          Write-Host "ENVIRONMENT : $env:DEPLOY_ENV"
+          Write-Host "WORKSPACE : $((Get-Location).Path)"
       - name: Verification des prerequis
         run: |
           $ErrorActionPreference = "Stop"
-
           $files = @(
             $env:QLIKVIEW_EXE,
             "app\01_Assurance_ETL.qvw",
             "app\02_Assurance_Reporting.qvw"
           )
-
           foreach ($file in $files) {
             if (!(Test-Path -LiteralPath $file -PathType Leaf)) {
               throw "Fichier introuvable : $file"
             }
             Write-Host "[PASS] $file"
           }
-
           New-Item -ItemType Directory -Force -Path "data\qvd", "logs" | Out-Null
-
       - name: Nettoyage initial
         run: |
           $ErrorActionPreference = "Stop"
-
           $files = @(
             "data\qvd\Clients.qvd",
             "data\qvd\Contrats.qvd",
@@ -63,63 +80,50 @@ jobs:
             "app\01_Assurance_ETL.qvw.log",
             "app\02_Assurance_Reporting.qvw.log"
           )
-
           foreach ($file in $files) {
-            $path = Join-Path $env:GITHUB_WORKSPACE $file
-
-            if (Test-Path -LiteralPath $path -PathType Leaf) {
-              Remove-Item -LiteralPath $path -Force
+            if (Test-Path -LiteralPath $file -PathType Leaf) {
+              Remove-Item -LiteralPath $file -Force
               Write-Host "[DELETE] $file"
             }
           }
-
           Write-Host "INITIAL CLEANUP : PASS"
-
       - name: Rechargement ETL
         run: |
           $ErrorActionPreference = "Stop"
-
           $app = (Resolve-Path "app\01_Assurance_ETL.qvw").Path
-
           $process = Start-Process `
             -FilePath $env:QLIKVIEW_EXE `
             -ArgumentList "/r `"$app`"" `
             -WorkingDirectory (Split-Path $app) `
             -Wait -PassThru
-
           if ($process.ExitCode -ne 0) {
             throw "Echec du rechargement ETL"
           }
-
       - name: Quality Gate ETL
         run: |
           $ErrorActionPreference = "Stop"
-
           $log = "app\01_Assurance_ETL.qvw.log"
-
           if (!(Test-Path $log)) {
             throw "Log ETL absent"
           }
-
           $content = Get-Content $log -Raw
-
+          $target = [regex]::Escape($env:DEPLOY_ENV)
+          if ($content -notmatch "(?m)ENVIRONMENT\s*:\s*$target\s*$") {
+            throw "Environnement ETL non confirme"
+          }
           if ($content -notmatch 'FIN DU CHARGEMENT ETL') {
             throw "ETL incomplet"
           }
-
           if ($content -match 'STATUT GLOBAL\s*:\s*FAIL') {
             throw "Data Quality en echec"
           }
-
           $passes = [regex]::Matches(
             $content,
             '(?m)^\s*\d{8}T\S+\s+\d+\s+STATUT GLOBAL\s*:\s*PASS\s*$'
           ).Count
-
           if ($passes -lt 2) {
             throw "Les deux statuts Data Quality PASS ne sont pas confirmes"
           }
-
           $qvds = @(
             "Clients.qvd",
             "Contrats.qvd",
@@ -127,65 +131,54 @@ jobs:
             "Primes.qvd",
             "Primes_Historique.qvd"
           )
-
           foreach ($qvd in $qvds) {
             $path = Join-Path "data\qvd" $qvd
-
             if (!(Test-Path $path -PathType Leaf)) {
               throw "QVD manquant : $qvd"
             }
-
             if ((Get-Item $path).Length -eq 0) {
               throw "QVD vide : $qvd"
             }
-
             Write-Host "[PASS] $qvd"
           }
-
           Write-Host "QUALITY GATE ETL : PASS"
-
       - name: Rechargement Reporting
         run: |
           $ErrorActionPreference = "Stop"
-
           $app = (Resolve-Path "app\02_Assurance_Reporting.qvw").Path
-
           $process = Start-Process `
             -FilePath $env:QLIKVIEW_EXE `
             -ArgumentList "/r `"$app`"" `
             -WorkingDirectory (Split-Path $app) `
             -Wait -PassThru
-
           if ($process.ExitCode -ne 0) {
             throw "Echec du rechargement Reporting"
           }
-
           $log = "$app.log"
-
           if (!(Test-Path $log)) {
             throw "Log Reporting absent"
           }
-
-          if ((Get-Content $log -Raw) -notmatch 'FIN CHARGEMENT REPORTING') {
+          $content = Get-Content $log -Raw
+          $target = [regex]::Escape($env:DEPLOY_ENV)
+          if ($content -notmatch "(?m)ENVIRONMENT\s*:\s*$target\s*$") {
+            throw "Environnement Reporting non confirme"
+          }
+          if ($content -notmatch 'FIN CHARGEMENT REPORTING') {
             throw "Reporting incomplet"
           }
-
           Write-Host "REPORTING : PASS"
-
       - name: Archivage des logs
-        if: always()
+        if: always() && steps.checkout.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: qlikview-test-logs
-          path: app/*.qvw.log
+          name: qlikview-${{ inputs.target_environment }}-logs-${{ github.run_attempt }}
+          path: environments/${{ inputs.target_environment }}/app/*.qvw.log
           retention-days: 15
           if-no-files-found: warn
-
       - name: Suppression des QVD temporaires
-        if: always()
+        if: always() && steps.checkout.outcome == 'success'
         run: |
           $ErrorActionPreference = "Stop"
-
           $files = @(
             "data\qvd\Clients.qvd",
             "data\qvd\Contrats.qvd",
@@ -193,14 +186,10 @@ jobs:
             "data\qvd\Primes.qvd",
             "data\qvd\Primes_Historique.qvd"
           )
-
           foreach ($file in $files) {
-            $path = Join-Path $env:GITHUB_WORKSPACE $file
-
-            if (Test-Path -LiteralPath $path -PathType Leaf) {
-              Remove-Item -LiteralPath $path -Force
+            if (Test-Path -LiteralPath $file -PathType Leaf) {
+              Remove-Item -LiteralPath $file -Force
               Write-Host "[DELETE] $file"
             }
           }
-
           Write-Host "FINAL CLEANUP : PASS"
