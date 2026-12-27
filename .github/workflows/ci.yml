@@ -12,39 +12,16 @@ jobs:
   validate-scripts:
     name: Validation des scripts QlikView
     runs-on: windows-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Controle des fichiers QVS
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
+      - name: Controle du depot
+        shell: powershell
+        run: .\tests\ci\Test-Repository.ps1
 
-          $requiredFiles = @(
-            "scripts/00_config/00_environnement.qvs",
-            "scripts/01_extract/01_inline.qvs",
-            "scripts/02_transform/01_primes.qvs",
-            "scripts/02_transform/02_historique_primes.qvs",
-            "scripts/03_load/01_store_qvd.qvs",
-            "scripts/03_load/02_store_historique_primes.qvs",
-            "tests/01_controle_primes.qvs",
-            "tests/02_controle_historique_primes.qvs"
-          )
-
-          foreach ($file in $requiredFiles) {
-            if (!(Test-Path -LiteralPath $file -PathType Leaf)) {
-              throw "Fichier manquant : $file"
-            }
-
-            if ([string]::IsNullOrWhiteSpace(
-              (Get-Content -LiteralPath $file -Raw)
-            )) {
-              throw "Fichier vide : $file"
-            }
-
-            Write-Host "[PASS] $file"
-          }
-
-          Write-Host "QUALITY GATE : PASS"
+      - name: Tests du rechargement QlikView (simulateur)
+        shell: powershell
+        run: .\tests\ci\Test-QlikViewReload.ps1

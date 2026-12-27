@@ -1,0 +1,4 @@
+# Documents QlikView et Qlik Sense : ne jamais convertir ni fusionner
+*.qvw binary
+*.qvf binary
+*.qvd binary

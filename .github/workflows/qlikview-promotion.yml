@@ -56,11 +56,14 @@ jobs:
           }
           foreach ($path in @($base,$root,$dest,$src,$exe)) { Assert-Plain $path }
           $manifestScript = "$src\scripts\deployment\promotion-manifest.ps1"
-          foreach ($path in @("$src\scripts","$src\scripts\deployment",$manifestScript)) { Assert-Plain $path }
+          $reloadScript = "$src\scripts\deployment\qlikview-reload.ps1"
+          foreach ($path in @("$src\scripts","$src\scripts\deployment",$manifestScript,$reloadScript)) { Assert-Plain $path }
+          . $reloadScript
           $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           $work = "$dest\.pending-$name"
           $release = "$dest\$name"
           $current = "$dest\CURRENT.txt"
+          $old = ''
           if (Test-Path -LiteralPath $current) {
               Assert-Plain $current
               $old = [IO.File]::ReadAllText($current).Trim()
@@ -82,6 +85,7 @@ jobs:
               "$hash  $rel"
           }
           $hashes | Set-Content -LiteralPath "$work\source.sha256" -Encoding ASCII
+          Show-QlikViewSourceChange $hashes $(if ($old) { "$dest\$old\source.sha256" })
           $identity = (Get-FileHash -LiteralPath "$work\source.sha256").Hash
           if ($stage -ne 'DEV' -and $env:PREVIOUS -cne $identity) { throw 'Sources differentes du job precedent' }
           "identity=$identity" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
@@ -93,16 +97,7 @@ jobs:
           [IO.File]::WriteAllBytes($cfg,$enc.GetBytes(($text -replace $pattern,"SET vEnvironment = $stage;")))
           [void][IO.Directory]::CreateDirectory("$work\data\qvd")
           [void][IO.Directory]::CreateDirectory("$work\logs")
-          function Invoke-Reload($doc) {
-              $app = "$work\app\$doc.qvw"
-              $proc = Start-Process -FilePath $exe -ArgumentList ('/r "'+$app+'"') -WorkingDirectory "$work\app" -PassThru
-              if (!$proc.WaitForExit(300000)) { throw "Delai depasse, verifier PID $($proc.Id)" }
-              if ($proc.ExitCode -ne 0) { throw "Echec $doc code $($proc.ExitCode)" }
-              $log = Get-Content -LiteralPath "$app.log" -Raw
-              if ($log -notmatch '(?i)(Ex.cution termin.e|Execution finished)\.?\s*$') { throw "Fin absente $doc" }
-              return $log
-          }
-          $etl = Invoke-Reload '01_Assurance_ETL'
+          $etl = Invoke-QlikViewReload -Path "$work\app\01_Assurance_ETL.qvw" -Executable $exe
           # Match emitted results only. Ignore script echoes (TRACE, LET, IF).
           $prefix = '(?m)^[ \t]*\d{8}T\S+[ \t]+\d+[ \t]+'
           if ($etl -match ($prefix + '\[(FAIL|SKIP)\][ \t]+(DQ\d+)\b')) {
@@ -120,11 +115,13 @@ jobs:
               if ($state.Groups[1].Value.Trim() -cne 'PASS') { throw 'Statut global ETL non conforme' }
           }
           if ($etl -notmatch ($prefix + 'FIN DU CHARGEMENT ETL[ \t]*\r?$')) { throw 'ETL incomplet' }
+          if ($etl -notmatch ($prefix + "ENVIRONMENT[ \t]*:[ \t]*$stage[ \t]*\r?`$")) { throw "Environnement ETL non confirme : $stage attendu" }
           Write-Host 'QUALITY GATE ETL : PASS'
           foreach ($q in 'Clients','Contrats','Sinistres','Primes','Primes_Historique') {
               if ((Get-Item -LiteralPath "$work\data\qvd\$q.qvd").Length -le 0) { throw "QVD $q" }
           }
-          $report = Invoke-Reload '02_Assurance_Reporting'
+          $report = Invoke-QlikViewReload -Path "$work\app\02_Assurance_Reporting.qvw" -Executable $exe
+          if ($report -notmatch ($prefix + "ENVIRONMENT[ \t]*:[ \t]*$stage[ \t]*\r?`$")) { throw "Environnement Reporting non confirme : $stage attendu" }
           foreach ($check in 'CLIENTS\s*:\s*5\b','CONTRATS\s*:\s*6\b','SINISTRES\s*:\s*5\b','PRIMES\s*:\s*8\b','FIN CHARGEMENT REPORTING') {
               if ($report -notmatch ($prefix + $check)) { throw "Reporting $check" }
           }
@@ -138,6 +135,32 @@ jobs:
           if (Test-Path -LiteralPath $current) { [IO.File]::Replace($tmp,$current,"$dest\before-$name.txt") }
           else { [IO.File]::Move($tmp,$current) }
           Write-Host "DEPLOY OK $stage $release $identity"
+      # L'archivage est une aide au diagnostic : il ne doit jamais bloquer une livraison.
+      - name: Preparation des logs QlikView
+        if: always()
+        continue-on-error: true
+        shell: powershell
+        env:
+          FOLDER: ${{ vars.DEPLOY_FOLDER }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $logs = Join-Path $env:RUNNER_TEMP 'qlikview-logs'
+          if (Test-Path -LiteralPath $logs) { Remove-Item -LiteralPath $logs -Recurse -Force }
+          New-Item -ItemType Directory -Path $logs | Out-Null
+          $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          foreach ($folder in ".pending-$name", $name) {
+              $app = "C:\pair programming\deployments\$env:FOLDER\$folder\app"
+              if (Test-Path -LiteralPath $app) { Get-ChildItem -LiteralPath $app -Filter '*.qvw.log' -File | Copy-Item -Destination $logs }
+          }
+      - name: Archivage des logs QlikView
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: qlikview-promotion-${{ env.TARGET }}-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qlikview-logs/*.log
+          retention-days: 15
+          if-no-files-found: ignore
   uat:
     needs: dev
     if: github.ref == 'refs/heads/main' && (inputs.jusqua == 'UAT' || inputs.jusqua == 'PPROD' || inputs.jusqua == 'PROD')

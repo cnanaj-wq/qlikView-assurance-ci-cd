@@ -37,3 +37,6 @@ app/demo_pair.qvw
 
 # QlikView - Diagnostic local
 /app/Diagnostic_Reporting.qvw
+
+# QlikView - Copies de test locales
+/app/_test_*

@@ -90,15 +90,9 @@ jobs:
       - name: Rechargement ETL
         run: |
           $ErrorActionPreference = "Stop"
+          . ".\scripts\deployment\qlikview-reload.ps1"
           $app = (Resolve-Path "app\01_Assurance_ETL.qvw").Path
-          $process = Start-Process `
-            -FilePath $env:QLIKVIEW_EXE `
-            -ArgumentList "/r `"$app`"" `
-            -WorkingDirectory (Split-Path $app) `
-            -Wait -PassThru
-          if ($process.ExitCode -ne 0) {
-            throw "Echec du rechargement ETL"
-          }
+          $null = Invoke-QlikViewReload -Path $app -Executable $env:QLIKVIEW_EXE
       - name: Quality Gate ETL
         run: |
           $ErrorActionPreference = "Stop"
@@ -145,20 +139,9 @@ jobs:
       - name: Rechargement Reporting
         run: |
           $ErrorActionPreference = "Stop"
+          . ".\scripts\deployment\qlikview-reload.ps1"
           $app = (Resolve-Path "app\02_Assurance_Reporting.qvw").Path
-          $process = Start-Process `
-            -FilePath $env:QLIKVIEW_EXE `
-            -ArgumentList "/r `"$app`"" `
-            -WorkingDirectory (Split-Path $app) `
-            -Wait -PassThru
-          if ($process.ExitCode -ne 0) {
-            throw "Echec du rechargement Reporting"
-          }
-          $log = "$app.log"
-          if (!(Test-Path $log)) {
-            throw "Log Reporting absent"
-          }
-          $content = Get-Content $log -Raw
+          $content = Invoke-QlikViewReload -Path $app -Executable $env:QLIKVIEW_EXE
           $target = [regex]::Escape($env:DEPLOY_ENV)
           if ($content -notmatch "(?m)ENVIRONMENT\s*:\s*$target\s*$") {
             throw "Environnement Reporting non confirme"
