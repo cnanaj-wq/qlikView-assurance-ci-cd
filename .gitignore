@@ -41,4 +41,5 @@ app/demo_pair.qvw
 # QlikView - Copies de test locales
 /app/_test_*
 
+# Qlik Sense application files
 *.qvf
