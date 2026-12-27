@@ -4,6 +4,8 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  # Appele par qlikview-promotion.yml : memes controles avant toute livraison.
+  workflow_call:
 
 permissions:
   contents: read
@@ -25,3 +27,7 @@ jobs:
       - name: Tests du rechargement QlikView (simulateur)
         shell: powershell
         run: .\tests\ci\Test-QlikViewReload.ps1
+
+      - name: Tests des controles de promotion
+        shell: powershell
+        run: .\tests\ci\Test-PromotionControls.ps1

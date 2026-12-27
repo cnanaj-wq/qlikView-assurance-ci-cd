@@ -1,13 +1,13 @@
 name: QlikView Promotion
-run-name: Promotion QlikView - ${{ inputs.jusqua }}
+run-name: Promotion QlikView - DEV jusqu'a ${{ inputs.jusqua }}
 'on':
   workflow_dispatch:
     inputs:
       jusqua:
-        description: Dernier environnement inclus
+        description: Dernier environnement (PROD = chaine complete DEV > UAT > PPROD > PROD)
         type: choice
         required: true
-        default: DEV
+        default: PROD
         options: [DEV, UAT, PPROD, PROD]
 permissions:
   contents: read
@@ -15,7 +15,12 @@ concurrency:
   group: qlikview-promotion
   cancel-in-progress: false
 jobs:
+  # Quality gates du depot : DEV ne demarre que si elles passent.
+  qualite:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
   dev:
+    needs: qualite
     if: github.ref == 'refs/heads/main' && (inputs.jusqua == 'DEV' || inputs.jusqua == 'UAT' || inputs.jusqua == 'PPROD' || inputs.jusqua == 'PROD')
     environment: DEV
     runs-on: [self-hosted, Windows, X64, qlikview]
@@ -27,6 +32,30 @@ jobs:
       TARGET: DEV
       PREVIOUS: ''
     steps: &promotion
+      # Journal lisible dans VS Code : deployments\journal (ignore par Git).
+      # Place avant le checkout pour tracer aussi une panne reseau. Un souci
+      # d'ecriture du journal ne bloque jamais une livraison.
+      - name: Journal - debut
+        continue-on-error: true
+        shell: powershell
+        env:
+          JUSQUA: ${{ inputs.jusqua }}
+          JOURNAL_DIR: C:\pair programming\deployments\journal
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $now = Get-Date
+          Remove-Item -Path "$env:RUNNER_TEMP\promotion-raison.txt","$env:RUNNER_TEMP\promotion-rollback.txt","$env:RUNNER_TEMP\promotion-controles.txt" -Force -ErrorAction SilentlyContinue
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP\promotion-debut.txt", $now.ToString('o'))
+          [void][IO.Directory]::CreateDirectory($env:JOURNAL_DIR)
+          $text = ''
+          if ($env:TARGET -ceq 'DEV') {
+              $text = "==== PROMOTION DEV jusqu'a $env:JUSQUA | run $env:GITHUB_RUN_ID | commit $($env:GITHUB_SHA.Substring(0,7)) | par $env:GITHUB_ACTOR ====`r`n     $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID`r`n"
+          }
+          $retry = if ([int]$env:GITHUB_RUN_ATTEMPT -gt 1) { "   tentative $env:GITHUB_RUN_ATTEMPT" }
+          $line = "[{0}] {1,-5} DEBUT{2}`r`n" -f $now.ToString('dd/MM/yyyy HH:mm:ss'), $env:TARGET, $retry
+          [IO.File]::AppendAllText("$env:JOURNAL_DIR\promotion-$env:GITHUB_RUN_ID.log", $text + $line)
+          [IO.File]::AppendAllText("$env:JOURNAL_DIR\$env:TARGET.log", $line)
+          Write-Host $line
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
@@ -41,6 +70,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
+          # Conserve la raison d'un echec pour le journal, puis laisse l'erreur arreter le job.
+          trap { [IO.File]::WriteAllText("$env:RUNNER_TEMP\promotion-raison.txt", $_.Exception.Message); break }
           $map = @{DEV='01_dev';UAT='02_uat';PPROD='03_pprod';PROD='04_prod'}
           $stage = $env:TARGET
           if ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:MODE -cne $stage -or $env:FOLDER -ine $map[$stage]) { throw "Configuration incorrecte pour $stage" }
@@ -57,8 +88,12 @@ jobs:
           foreach ($path in @($base,$root,$dest,$src,$exe)) { Assert-Plain $path }
           $manifestScript = "$src\scripts\deployment\promotion-manifest.ps1"
           $reloadScript = "$src\scripts\deployment\qlikview-reload.ps1"
-          foreach ($path in @("$src\scripts","$src\scripts\deployment",$manifestScript,$reloadScript)) { Assert-Plain $path }
+          $controlScript = "$src\scripts\deployment\promotion-controls.ps1"
+          foreach ($path in @("$src\scripts","$src\scripts\deployment",$manifestScript,$reloadScript,$controlScript)) { Assert-Plain $path }
           . $reloadScript
+          . $controlScript
+          $watch = Test-DeploymentAccess $dest
+          if ($watch.Count) { Write-Host "::warning::Habilitations $stage : ecriture aussi possible pour $($watch -join ', ')" }
           $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           $work = "$dest\.pending-$name"
           $release = "$dest\$name"
@@ -72,7 +107,7 @@ jobs:
           }
           if (Test-Path -LiteralPath $release) { throw 'Version deja presente' }
           New-Item -ItemType Directory -Path $work | Out-Null
-          $payload = @('app\01_Assurance_ETL.qvw','app\02_Assurance_Reporting.qvw','scripts\00_config\00_environnement.qvs','scripts\01_extract\01_inline.qvs','scripts\02_transform\01_primes.qvs','scripts\02_transform\02_historique_primes.qvs','scripts\03_load\01_store_qvd.qvs','scripts\03_load\02_store_historique_primes.qvs','tests\01_controle_primes.qvs','tests\02_controle_historique_primes.qvs')
+          $payload = @('app\01_Assurance_ETL.qvw','app\02_Assurance_Reporting.qvw','scripts\00_config\00_environnement.qvs','scripts\01_extract\01_inline.qvs','scripts\02_transform\01_primes.qvs','scripts\02_transform\02_historique_primes.qvs','scripts\03_load\01_store_qvd.qvs','scripts\03_load\02_store_historique_primes.qvs','tests\01_controle_primes.qvs','tests\02_controle_historique_primes.qvs','tests\reference\controles.json')
           $hashes = foreach ($rel in $payload) {
               $file = "$src\$rel"
               $part = $src
@@ -97,7 +132,10 @@ jobs:
           [IO.File]::WriteAllBytes($cfg,$enc.GetBytes(($text -replace $pattern,"SET vEnvironment = $stage;")))
           [void][IO.Directory]::CreateDirectory("$work\data\qvd")
           [void][IO.Directory]::CreateDirectory("$work\logs")
+          $durations = [ordered]@{}
+          $clock = [Diagnostics.Stopwatch]::StartNew()
           $etl = Invoke-QlikViewReload -Path "$work\app\01_Assurance_ETL.qvw" -Executable $exe
+          $durations.ETL = [Math]::Round($clock.Elapsed.TotalSeconds, 1)
           # Match emitted results only. Ignore script echoes (TRACE, LET, IF).
           $prefix = '(?m)^[ \t]*\d{8}T\S+[ \t]+\d+[ \t]+'
           if ($etl -match ($prefix + '\[(FAIL|SKIP)\][ \t]+(DQ\d+)\b')) {
@@ -117,24 +155,127 @@ jobs:
           if ($etl -notmatch ($prefix + 'FIN DU CHARGEMENT ETL[ \t]*\r?$')) { throw 'ETL incomplet' }
           if ($etl -notmatch ($prefix + "ENVIRONMENT[ \t]*:[ \t]*$stage[ \t]*\r?`$")) { throw "Environnement ETL non confirme : $stage attendu" }
           Write-Host 'QUALITY GATE ETL : PASS'
-          foreach ($q in 'Clients','Contrats','Sinistres','Primes','Primes_Historique') {
-              if ((Get-Item -LiteralPath "$work\data\qvd\$q.qvd").Length -le 0) { throw "QVD $q" }
-          }
+          $clock.Restart()
           $report = Invoke-QlikViewReload -Path "$work\app\02_Assurance_Reporting.qvw" -Executable $exe
+          $durations.Reporting = [Math]::Round($clock.Elapsed.TotalSeconds, 1)
           if ($report -notmatch ($prefix + "ENVIRONMENT[ \t]*:[ \t]*$stage[ \t]*\r?`$")) { throw "Environnement Reporting non confirme : $stage attendu" }
-          foreach ($check in 'CLIENTS\s*:\s*5\b','CONTRATS\s*:\s*6\b','SINISTRES\s*:\s*5\b','PRIMES\s*:\s*8\b','FIN CHARGEMENT REPORTING') {
-              if ($report -notmatch ($prefix + $check)) { throw "Reporting $check" }
-          }
-          if ($report -notmatch '(?is)Primes_historique\.qvd[^\r\n]*\r?\n[^\r\n]*\r?\n[ \t]*\S+[ \t]+48 lignes r.cup.r.es') { throw 'Historique attendu 48' }
-          @{commit=$env:GITHUB_SHA;environment=$stage;source=$identity;actor=$env:GITHUB_ACTOR;utc=[datetime]::UtcNow.ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath "$work\deploy.json" -Encoding UTF8
+          $reference = [IO.File]::ReadAllText("$work\tests\reference\controles.json") | ConvertFrom-Json
+          $kpi = Test-BusinessResult "$work\data\qvd" $etl $report $reference
+          Write-Host 'TEST FONCTIONNEL, NON-REGRESSION ET KPI : PASS'
+          $previous = if ($old -and (Test-Path -LiteralPath "$dest\$old\controles.json")) { [IO.File]::ReadAllText("$dest\$old\controles.json") | ConvertFrom-Json }
+          Test-ReloadPerformance $durations $reference $previous
+          Write-Host "PERFORMANCES : PASS (ETL $($durations.ETL) s, Reporting $($durations.Reporting) s)"
+          [ordered]@{environnement=$stage;kpi_centimes=$kpi;durees_secondes=$durations;ecriture_a_surveiller=@($watch)} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$work\controles.json" -Encoding UTF8
+          @{commit=$env:GITHUB_SHA;environment=$stage;source=$identity;actor=$env:GITHUB_ACTOR;run_id=$env:GITHUB_RUN_ID;run_attempt=$env:GITHUB_RUN_ATTEMPT;run_url="$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID";previous=$old;utc=[datetime]::UtcNow.ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath "$work\deploy.json" -Encoding UTF8
           . $manifestScript
           if (!(Test-Path -LiteralPath "$work\release.sha256" -PathType Leaf)) { throw 'Manifeste absent' }
+          # La version en service reste sur le disque : c'est la sauvegarde. Verifier
+          # avant la bascule qu'un retour arriere est possible.
+          $saved = 'premiere livraison, aucune sauvegarde'
+          if ($old) {
+              $problem = Get-ReleaseProblem "$dest\$old"
+              $saved = "sauvegarde $old " + $(if ($problem) { "INUTILISABLE ($problem)" } else { 'verifiee' })
+              if ($problem) { Write-Host "::warning::$stage : $saved. Pas de rollback possible vers cette version." }
+          }
+          $summary = "sources $($identity.Substring(0,12)) | DQ 6/6 | fonctionnel et KPI OK | ETL $($durations.ETL) s, Reporting $($durations.Reporting) s | $saved"
+          if ($watch.Count) { $summary += " | habilitations a surveiller : $($watch -join ', ')" }
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP\promotion-controles.txt", $summary)
           [IO.Directory]::Move($work,$release)
           $tmp = "$dest\$name.tmp"
           New-Item -Path $tmp -ItemType File -Value $name | Out-Null
           if (Test-Path -LiteralPath $current) { [IO.File]::Replace($tmp,$current,"$dest\before-$name.txt") }
           else { [IO.File]::Move($tmp,$current) }
           Write-Host "DEPLOY OK $stage $release $identity"
+      # Relit la version mise en service : pointeur, environnement et empreintes.
+      - name: Controle apres livraison
+        shell: powershell
+        env:
+          FOLDER: ${{ vars.DEPLOY_FOLDER }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-StrictMode -Version Latest
+          trap { [IO.File]::WriteAllText("$env:RUNNER_TEMP\promotion-raison.txt", $_.Exception.Message); break }
+          $dest = "C:\pair programming\deployments\$env:FOLDER"
+          $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if ([IO.File]::ReadAllText("$dest\CURRENT.txt").Trim() -cne $name) { throw 'Controle apres livraison : CURRENT ne designe pas la nouvelle version' }
+          $info = Get-Content -LiteralPath "$dest\$name\deploy.json" -Raw | ConvertFrom-Json
+          if ($info.environment -cne $env:TARGET) { throw "Controle apres livraison : environnement $($info.environment) au lieu de $env:TARGET" }
+          . "$env:GITHUB_WORKSPACE\source\scripts\deployment\promotion-controls.ps1"
+          $problem = Get-ReleaseProblem "$dest\$name"
+          if ($problem) { throw "Controle apres livraison : $problem" }
+          Write-Host 'CONTROLE APRES LIVRAISON : PASS'
+      # Echec, delai depasse ou annulation : l'environnement garde ou retrouve
+      # sa version precedente. Les autres environnements ne sont pas touches.
+      - name: Rollback automatique
+        if: failure() || cancelled()
+        shell: powershell
+        env:
+          FOLDER: ${{ vars.DEPLOY_FOLDER }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-StrictMode -Version Latest
+          $note = "$env:RUNNER_TEMP\promotion-rollback.txt"
+          trap { [IO.File]::WriteAllText($note, "ECHEC DU ROLLBACK, verifier CURRENT.txt : $($_.Exception.Message)"); break }
+          $dest = "C:\pair programming\deployments\$env:FOLDER"
+          $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $current = "$dest\CURRENT.txt"
+          $backup = "$dest\before-$name.txt"
+          $inService = if (Test-Path -LiteralPath $current) { [IO.File]::ReadAllText($current).Trim() } else { '' }
+          if ($inService -cne $name) {
+              $text = if ($inService) { "inutile, version en service inchangee : $inService" } else { 'inutile, aucune version en service' }
+          } elseif (Test-Path -LiteralPath $backup) {
+              $old = [IO.File]::ReadAllText($backup).Trim()
+              if ($old -cnotmatch '\Abuild-\d+-\d+\z') { throw "version precedente inconnue ($old)" }
+              . "$env:GITHUB_WORKSPACE\source\scripts\deployment\promotion-controls.ps1"
+              $problem = Get-ReleaseProblem "$dest\$old"
+              if ($problem) { throw "version precedente $old inutilisable, $problem" }
+              $tmp = "$dest\$name.rollback.tmp"
+              [IO.File]::WriteAllText($tmp, $old)
+              [IO.File]::Replace($tmp, $current, "$dest\failed-$name.txt")
+              if ([IO.File]::ReadAllText($current).Trim() -cne $old) { throw 'CURRENT non restaure' }
+              $text = "effectue, version remise en service : $old"
+          } else {
+              # Premiere livraison de cet environnement : rien a restaurer.
+              [IO.File]::Move($current, "$dest\failed-$name.txt")
+              $text = 'effectue, premiere livraison retiree, aucune version en service'
+          }
+          [IO.File]::WriteAllText($note, $text)
+          Write-Host "ROLLBACK : $text"
+      - name: Journal - fin
+        if: always()
+        continue-on-error: true
+        shell: powershell
+        env:
+          JOURNAL_DIR: C:\pair programming\deployments\journal
+          RESULT: ${{ job.status }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $now = Get-Date
+          $duration = '?'
+          $start = "$env:RUNNER_TEMP\promotion-debut.txt"
+          if (Test-Path -LiteralPath $start) {
+              $span = $now - [datetime]::Parse([IO.File]::ReadAllText($start), $null, 'RoundtripKind')
+              $duration = '{0} min {1:00} s' -f [Math]::Floor($span.TotalMinutes), $span.Seconds
+          }
+          $label = switch ($env:RESULT) { 'success' { 'SUCCES' } 'cancelled' { 'ANNULE' } default { 'ECHEC' } }
+          $line = "[{0}] {1,-5} {2,-7} duree {3}" -f $now.ToString('dd/MM/yyyy HH:mm:ss'), $env:TARGET, $label, $duration
+          if ($label -ceq 'SUCCES') { $line += " | version build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" }
+          $file = "$env:RUNNER_TEMP\promotion-controles.txt"
+          if (Test-Path -LiteralPath $file) { $line += "`r`n    Controles: " + [IO.File]::ReadAllText($file) }
+          if ($label -cne 'SUCCES') {
+              $file = "$env:RUNNER_TEMP\promotion-raison.txt"
+              $reason = if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file).Trim() }
+                        elseif ($label -ceq 'ANNULE') { 'arret manuel ou delai maximal du job depasse' }
+                        else { 'panne hors QlikView (telechargement du code ou runner), voir le run GitHub' }
+              $line += "`r`n    Raison   : " + (($reason -split '\r?\n') -join "`r`n               ")
+              $file = "$env:RUNNER_TEMP\promotion-rollback.txt"
+              $line += "`r`n    Rollback : " + $(if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file).Trim() } else { 'NON EXECUTE, verifier CURRENT.txt' })
+          }
+          $line += "`r`n"
+          [void][IO.Directory]::CreateDirectory($env:JOURNAL_DIR)
+          [IO.File]::AppendAllText("$env:JOURNAL_DIR\promotion-$env:GITHUB_RUN_ID.log", $line)
+          [IO.File]::AppendAllText("$env:JOURNAL_DIR\$env:TARGET.log", $line)
+          Write-Host $line
       # L'archivage est une aide au diagnostic : il ne doit jamais bloquer une livraison.
       - name: Preparation des logs QlikView
         if: always()
@@ -189,7 +330,7 @@ jobs:
     steps: *promotion
   prod:
     needs: pprod
-    if: github.ref == 'refs/heads/main' && (inputs.jusqua == 'PROD')
+    if: github.ref == 'refs/heads/main' && inputs.jusqua == 'PROD'
     environment: PROD
     runs-on: [self-hosted, Windows, X64, qlikview]
     timeout-minutes: 20
@@ -200,3 +341,43 @@ jobs:
       TARGET: PROD
       PREVIOUS: ${{ needs.pprod.outputs.identity }}
     steps: *promotion
+  # S'execute toujours : conclut le journal, meme si un environnement a echoue.
+  bilan:
+    needs: [qualite, dev, uat, pprod, prod]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64, qlikview]
+    timeout-minutes: 5
+    steps:
+      - name: Journal - bilan
+        shell: powershell
+        env:
+          JUSQUA: ${{ inputs.jusqua }}
+          JOURNAL_DIR: C:\pair programming\deployments\journal
+          QUALITE: ${{ needs.qualite.result }}
+          DEV: ${{ needs.dev.result }}
+          UAT: ${{ needs.uat.result }}
+          PPROD: ${{ needs.pprod.result }}
+          PROD: ${{ needs.prod.result }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stages = 'DEV','UAT','PPROD','PROD'
+          $last = [Array]::IndexOf($stages, $env:JUSQUA)
+          if ($last -lt 0) { throw 'Dernier environnement inconnu' }
+          $ok = $env:QUALITE -ceq 'success'
+          $gate = if ($ok) { 'SUCCES' } else { 'ECHEC, voir le run GitHub' }
+          $parts = @("Quality gates = $gate") + @(for ($i = 0; $i -lt 4; $i++) {
+              $result = [Environment]::GetEnvironmentVariable($stages[$i])
+              $label = if ($i -gt $last) { 'non demande' }
+                       else { switch ($result) { 'success' { 'SUCCES' } 'failure' { 'ECHEC' } 'cancelled' { 'ANNULE' } default { 'NON LIVRE' } } }
+              if ($i -le $last -and $result -cne 'success') { $ok = $false }
+              "$($stages[$i]) = $label"
+          })
+          $status = if ($ok) { 'SUCCES' } else { 'ARRET' }
+          $line = "[{0}] FIN   {1,-7} {2}`r`n`r`n" -f (Get-Date).ToString('dd/MM/yyyy HH:mm:ss'), $status, ($parts -join ' | ')
+          $file = "$env:JOURNAL_DIR\promotion-$env:GITHUB_RUN_ID.log"
+          [void][IO.Directory]::CreateDirectory($env:JOURNAL_DIR)
+          [IO.File]::AppendAllText($file, $line)
+          $journal = [IO.File]::ReadAllText($file)
+          Write-Host $journal
+          $fence = '```'
+          "### Journal de promotion`n`n$fence`n$journal`n$fence" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

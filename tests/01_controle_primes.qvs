@@ -224,6 +224,10 @@ TRACE DATES INVALIDES       : $(vDQ_DatesInvalides);
 TRACE MONTANTS INVALIDES    : $(vDQ_MontantsInvalides);
 TRACE ECARTS FINANCIERS     : $(vDQ_EcartsFinanciers);
 TRACE CONTROLES EN ECHEC    : $(vDQ_NbErreurs);
+TRACE KPI PRIMES EMISES     : $(vDQ_PE);
+TRACE KPI PRIMES ACQUISES   : $(vDQ_PA);
+TRACE KPI PENA              : $(vDQ_PENA);
+TRACE KPI PANE              : $(vDQ_PANE);
 TRACE STATUT GLOBAL         : $(vDQ_Statut);
 TRACE ========================================================;
 

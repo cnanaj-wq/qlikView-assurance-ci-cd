@@ -15,7 +15,7 @@ $yaml = [IO.File]::ReadAllText($promotion)
 $match = [regex]::Match($yaml, '(?m)^\s*\$payload = @\((.+)\)\s*$')
 if (!$match.Success) { throw 'Liste $payload introuvable dans qlikview-promotion.yml' }
 $payload = @([regex]::Matches($match.Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
-$required = $payload + @('scripts\deployment\promotion-manifest.ps1', 'scripts\deployment\qlikview-reload.ps1')
+$required = $payload + @('scripts\deployment\promotion-manifest.ps1', 'scripts\deployment\qlikview-reload.ps1', 'scripts\deployment\promotion-controls.ps1')
 foreach ($rel in $required) {
     $path = Join-Path $Root $rel
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { Add-Failure "Fichier manquant : $rel"; continue }

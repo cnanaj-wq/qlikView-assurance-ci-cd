@@ -1,0 +1,34 @@
+{
+  "tables": {
+    "Clients": {
+      "lignes": 5,
+      "champs": ["ID_Client", "Nom_Client", "Segment", "Ville"]
+    },
+    "Contrats": {
+      "lignes": 6,
+      "champs": ["ID_Contrat", "ID_Client", "Produit", "Date_Effet", "Date_Echeance", "Statut_Contrat"]
+    },
+    "Sinistres": {
+      "lignes": 5,
+      "champs": ["ID_Sinistre", "ID_Contrat", "Date_Sinistre", "Nature_Sinistre", "Montant_Regle", "Provision", "Statut_Sinistre"]
+    },
+    "Primes": {
+      "lignes": 8,
+      "champs": ["ID_Prime", "ID_Contrat", "Date_Emission", "Debut_Couverture", "Fin_Couverture", "Montant_Prime", "Statut_Emission", "Date_Arrete", "Nb_Jours_Couverture", "Nb_Jours_Acquis", "Flag_Emise", "Taux_Acquisition", "Prime_Emise", "Prime_Acquise", "PENA", "PANE"]
+    },
+    "Primes_Historique": {
+      "lignes": 48,
+      "champs": ["ID_Prime_Hist", "ID_Contrat_Hist", "Date_Arrete_Hist", "Mois_Arrete_Hist", "Prime_Emise_Hist", "Prime_Acquise_Hist", "PENA_Hist", "PANE_Hist"]
+    }
+  },
+  "kpi_centimes": {
+    "PRIMES EMISES": 180000,
+    "PRIMES ACQUISES": 160753,
+    "PENA": 54247,
+    "PANE": 35000
+  },
+  "performances": {
+    "secondes_max": { "ETL": 60, "Reporting": 60 },
+    "alerte_ralentissement": 2
+  }
+}
