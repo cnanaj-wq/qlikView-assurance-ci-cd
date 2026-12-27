@@ -152,7 +152,7 @@ jobs:
           Write-Host "REPORTING : PASS"
       - name: Archivage des logs
         if: always() && steps.checkout.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: qlikview-${{ inputs.target_environment }}-logs-${{ github.run_attempt }}
           path: environments/${{ inputs.target_environment }}/app/*.qvw.log

@@ -70,8 +70,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
+          $opsStart = [datetime]::UtcNow
           # Conserve la raison d'un echec pour le journal, puis laisse l'erreur arreter le job.
-          trap { [IO.File]::WriteAllText("$env:RUNNER_TEMP\promotion-raison.txt", $_.Exception.Message); break }
+          trap {
+              $reason = $_.Exception.Message
+              if (Get-Command Write-OpsFailure -ErrorAction SilentlyContinue) { $reason = Write-OpsFailure $reason }
+              [IO.File]::WriteAllText("$env:RUNNER_TEMP\promotion-raison.txt", $reason)
+              break
+          }
           $map = @{DEV='01_dev';UAT='02_uat';PPROD='03_pprod';PROD='04_prod'}
           $stage = $env:TARGET
           if ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:MODE -cne $stage -or $env:FOLDER -ine $map[$stage]) { throw "Configuration incorrecte pour $stage" }
@@ -89,10 +95,15 @@ jobs:
           $manifestScript = "$src\scripts\deployment\promotion-manifest.ps1"
           $reloadScript = "$src\scripts\deployment\qlikview-reload.ps1"
           $controlScript = "$src\scripts\deployment\promotion-controls.ps1"
-          foreach ($path in @("$src\scripts","$src\scripts\deployment",$manifestScript,$reloadScript,$controlScript)) { Assert-Plain $path }
+          $opsScript = "$src\scripts\deployment\operations-log.ps1"
+          foreach ($path in @("$src\scripts","$src\scripts\deployment",$manifestScript,$reloadScript,$controlScript,$opsScript)) { Assert-Plain $path }
+          . $opsScript
+          Enter-OpsStage CONFIGURATION 'Controle de configuration' '' $opsStart.Ticks
           . $reloadScript
           . $controlScript
+          Enter-OpsStage CHECK_ACCESS 'Controle des habilitations'
           $watch = Test-DeploymentAccess $dest
+          Write-OpsEvent 'value' @{ name = 'acl_watch_count'; value = $watch.Count }
           if ($watch.Count) { Write-Host "::warning::Habilitations $stage : ecriture aussi possible pour $($watch -join ', ')" }
           $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           $work = "$dest\.pending-$name"
@@ -105,23 +116,33 @@ jobs:
               if ($old -notmatch '\Abuild-\d+-\d+\z') { throw 'CURRENT inconnu' }
               Assert-Plain "$dest\$old"
           }
+          Write-OpsEvent 'value' @{ name = 'current_file'; value = $current }
+          Write-OpsEvent 'value' @{ name = 'previous_build_id'; value = $old }
           if (Test-Path -LiteralPath $release) { throw 'Version deja presente' }
           New-Item -ItemType Directory -Path $work | Out-Null
           $payload = @('app\01_Assurance_ETL.qvw','app\02_Assurance_Reporting.qvw','scripts\00_config\00_environnement.qvs','scripts\01_extract\01_inline.qvs','scripts\02_transform\01_primes.qvs','scripts\02_transform\02_historique_primes.qvs','scripts\03_load\01_store_qvd.qvs','scripts\03_load\02_store_historique_primes.qvs','tests\01_controle_primes.qvs','tests\02_controle_historique_primes.qvs','tests\reference\controles.json')
+          Enter-OpsStage SOURCE_HASH 'Controle SHA-256 des sources'
           $hashes = foreach ($rel in $payload) {
               $file = "$src\$rel"
               $part = $src
               foreach ($segment in $rel.Split('\')) { $part = Join-Path $part $segment; Assert-Plain $part }
               if ((Get-Item -LiteralPath $file).Length -le 0) { throw "Vide $rel" }
-              $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+              "$((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash)  $rel"
+          }
+          Enter-OpsStage SOURCE_COPY 'Copie des fichiers'
+          foreach ($line in $hashes) {
+              $hash = $line.Substring(0, 64); $rel = $line.Substring(66)
               [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$work\$rel"))
-              [IO.File]::Copy($file,"$work\$rel",$false)
+              [IO.File]::Copy("$src\$rel","$work\$rel",$false)
               if ((Get-FileHash -LiteralPath "$work\$rel").Hash -ne $hash) { throw "Copie $rel" }
-              "$hash  $rel"
           }
           $hashes | Set-Content -LiteralPath "$work\source.sha256" -Encoding ASCII
+          $before = @(if ($old -and (Test-Path -LiteralPath "$dest\$old\source.sha256")) { Get-Content -LiteralPath "$dest\$old\source.sha256" | ForEach-Object { [string]$_ } })
+          foreach ($line in $hashes) { Write-OpsEvent 'source' ([ordered]@{ file = $line.Substring(66); sha256 = $line.Substring(0, 64); changed = [bool]($before.Count -and $before -cnotcontains $line) }) }
+          Write-OpsEvent 'value' @{ name = 'sources_changed'; value = $(if ($before.Count) { @($hashes | Where-Object { $before -cnotcontains $_ }).Count }) }
           Show-QlikViewSourceChange $hashes $(if ($old) { "$dest\$old\source.sha256" })
           $identity = (Get-FileHash -LiteralPath "$work\source.sha256").Hash
+          Write-OpsEvent 'value' @{ name = 'source_hash'; value = $identity }
           if ($stage -ne 'DEV' -and $env:PREVIOUS -cne $identity) { throw 'Sources differentes du job precedent' }
           "identity=$identity" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           $cfg = "$work\scripts\00_config\00_environnement.qvs"
@@ -133,9 +154,16 @@ jobs:
           [void][IO.Directory]::CreateDirectory("$work\data\qvd")
           [void][IO.Directory]::CreateDirectory("$work\logs")
           $durations = [ordered]@{}
+          $reference = [IO.File]::ReadAllText("$work\tests\reference\controles.json") | ConvertFrom-Json
+          foreach ($control in Get-ControlPlan $reference) { Write-OpsEvent 'plan' $control }
+          $reloadStart = [datetime]::UtcNow
+          Enter-OpsStage RELOAD_ETL 'Reload 01_Assurance_ETL.qvw' '01_Assurance_ETL.qvw'
           $clock = [Diagnostics.Stopwatch]::StartNew()
           $etl = Invoke-QlikViewReload -Path "$work\app\01_Assurance_ETL.qvw" -Executable $exe
           $durations.ETL = [Math]::Round($clock.Elapsed.TotalSeconds, 1)
+          Enter-OpsStage QUALITY_GATE_ETL 'Quality Gate ETL' '01_Assurance_ETL.qvw'
+          # Enregistrer tous les controles avant de bloquer sur le premier en echec.
+          foreach ($control in Get-QualityControl $etl $reference) { Write-OpsEvent 'control' $control }
           # Match emitted results only. Ignore script echoes (TRACE, LET, IF).
           $prefix = '(?m)^[ \t]*\d{8}T\S+[ \t]+\d+[ \t]+'
           if ($etl -match ($prefix + '\[(FAIL|SKIP)\][ \t]+(DQ\d+)\b')) {
@@ -155,36 +183,53 @@ jobs:
           if ($etl -notmatch ($prefix + 'FIN DU CHARGEMENT ETL[ \t]*\r?$')) { throw 'ETL incomplet' }
           if ($etl -notmatch ($prefix + "ENVIRONMENT[ \t]*:[ \t]*$stage[ \t]*\r?`$")) { throw "Environnement ETL non confirme : $stage attendu" }
           Write-Host 'QUALITY GATE ETL : PASS'
+          Enter-OpsStage QVD_CHECK 'Controle des QVD' '01_Assurance_ETL.qvw'
+          $qvd = @(Get-QvdControl "$work\data\qvd" $etl $reference $reloadStart $(if ($old) { "$dest\$old\data\qvd" }))
+          foreach ($item in $qvd) { Write-OpsEvent 'qvd' $item }
+          $bad = @($qvd | Where-Object { $_.status -cne 'PASS' })
+          if ($bad.Count) { throw "Controle des QVD : $($bad.Count) fichier(s) non conforme(s)`n$(($bad | ForEach-Object { $_.problems -replace ' \| ', "`n" }) -join "`n")" }
+          Write-Host "CONTROLE DES QVD : PASS ($($qvd.Count) fichiers)"
+          Enter-OpsStage RELOAD_REPORTING 'Reload 02_Assurance_Reporting.qvw' '02_Assurance_Reporting.qvw'
           $clock.Restart()
           $report = Invoke-QlikViewReload -Path "$work\app\02_Assurance_Reporting.qvw" -Executable $exe
           $durations.Reporting = [Math]::Round($clock.Elapsed.TotalSeconds, 1)
+          Enter-OpsStage QUALITY_GATE_REPORTING 'Quality Gate Reporting' '02_Assurance_Reporting.qvw'
           if ($report -notmatch ($prefix + "ENVIRONMENT[ \t]*:[ \t]*$stage[ \t]*\r?`$")) { throw "Environnement Reporting non confirme : $stage attendu" }
-          $reference = [IO.File]::ReadAllText("$work\tests\reference\controles.json") | ConvertFrom-Json
+          foreach ($control in Get-ReportingControl $report $reference) { Write-OpsEvent 'control' $control }
           $kpi = Test-BusinessResult "$work\data\qvd" $etl $report $reference
           Write-Host 'TEST FONCTIONNEL, NON-REGRESSION ET KPI : PASS'
+          Enter-OpsStage PERFORMANCE_CHECK 'Controle des performances'
           $previous = if ($old -and (Test-Path -LiteralPath "$dest\$old\controles.json")) { [IO.File]::ReadAllText("$dest\$old\controles.json") | ConvertFrom-Json }
           Test-ReloadPerformance $durations $reference $previous
           Write-Host "PERFORMANCES : PASS (ETL $($durations.ETL) s, Reporting $($durations.Reporting) s)"
+          Enter-OpsStage MANIFEST 'Generation du manifeste'
           [ordered]@{environnement=$stage;kpi_centimes=$kpi;durees_secondes=$durations;ecriture_a_surveiller=@($watch)} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$work\controles.json" -Encoding UTF8
           @{commit=$env:GITHUB_SHA;environment=$stage;source=$identity;actor=$env:GITHUB_ACTOR;run_id=$env:GITHUB_RUN_ID;run_attempt=$env:GITHUB_RUN_ATTEMPT;run_url="$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID";previous=$old;utc=[datetime]::UtcNow.ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath "$work\deploy.json" -Encoding UTF8
           . $manifestScript
           if (!(Test-Path -LiteralPath "$work\release.sha256" -PathType Leaf)) { throw 'Manifeste absent' }
+          Enter-OpsStage BACKUP_CHECK 'Controle de la sauvegarde'
           # La version en service reste sur le disque : c'est la sauvegarde. Verifier
           # avant la bascule qu'un retour arriere est possible.
           $saved = 'premiere livraison, aucune sauvegarde'
           if ($old) {
               $problem = Get-ReleaseProblem "$dest\$old"
               $saved = "sauvegarde $old " + $(if ($problem) { "INUTILISABLE ($problem)" } else { 'verifiee' })
+              Write-OpsEvent 'value' @{ name = 'backup_status'; value = $(if ($problem) { 'UNUSABLE' } else { 'VERIFIED' }) }
+              # Sans retour arriere possible, PPROD et PROD ne sont pas livres.
+              if ($problem -and $stage -cin 'PPROD', 'PROD') { throw "Sauvegarde inutilisable : $old, $problem. Livraison $stage refusee sans retour arriere possible." }
               if ($problem) { Write-Host "::warning::$stage : $saved. Pas de rollback possible vers cette version." }
-          }
+          } else { Write-OpsEvent 'value' @{ name = 'backup_status'; value = 'NONE' } }
           $summary = "sources $($identity.Substring(0,12)) | DQ 6/6 | fonctionnel et KPI OK | ETL $($durations.ETL) s, Reporting $($durations.Reporting) s | $saved"
           if ($watch.Count) { $summary += " | habilitations a surveiller : $($watch -join ', ')" }
           [IO.File]::WriteAllText("$env:RUNNER_TEMP\promotion-controles.txt", $summary)
+          Enter-OpsStage ACTIVATION 'Activation de la version'
           [IO.Directory]::Move($work,$release)
           $tmp = "$dest\$name.tmp"
           New-Item -Path $tmp -ItemType File -Value $name | Out-Null
           if (Test-Path -LiteralPath $current) { [IO.File]::Replace($tmp,$current,"$dest\before-$name.txt") }
           else { [IO.File]::Move($tmp,$current) }
+          Write-OpsEvent 'value' @{ name = 'deployment_activated'; value = $true }
+          Complete-OpsStage
           Write-Host "DEPLOY OK $stage $release $identity"
       # Relit la version mise en service : pointeur, environnement et empreintes.
       - name: Controle apres livraison
@@ -194,7 +239,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
-          trap { [IO.File]::WriteAllText("$env:RUNNER_TEMP\promotion-raison.txt", $_.Exception.Message); break }
+          trap { [IO.File]::WriteAllText("$env:RUNNER_TEMP\promotion-raison.txt", (Write-OpsFailure $_.Exception.Message)); break }
+          . "$env:GITHUB_WORKSPACE\source\scripts\deployment\operations-log.ps1"
+          Enter-OpsStage POST_CHECK 'Controle apres livraison'
           $dest = "C:\pair programming\deployments\$env:FOLDER"
           $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           if ([IO.File]::ReadAllText("$dest\CURRENT.txt").Trim() -cne $name) { throw 'Controle apres livraison : CURRENT ne designe pas la nouvelle version' }
@@ -202,7 +249,9 @@ jobs:
           if ($info.environment -cne $env:TARGET) { throw "Controle apres livraison : environnement $($info.environment) au lieu de $env:TARGET" }
           . "$env:GITHUB_WORKSPACE\source\scripts\deployment\promotion-controls.ps1"
           $problem = Get-ReleaseProblem "$dest\$name"
+          Write-OpsEvent 'value' @{ name = 'release_integrity'; value = $(if ($problem) { 'MODIFIED' } else { 'VERIFIED' }) }
           if ($problem) { throw "Controle apres livraison : $problem" }
+          Complete-OpsStage
           Write-Host 'CONTROLE APRES LIVRAISON : PASS'
       # Echec, delai depasse ou annulation : l'environnement garde ou retrouve
       # sa version precedente. Les autres environnements ne sont pas touches.
@@ -215,13 +264,28 @@ jobs:
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
           $note = "$env:RUNNER_TEMP\promotion-rollback.txt"
-          trap { [IO.File]::WriteAllText($note, "ECHEC DU ROLLBACK, verifier CURRENT.txt : $($_.Exception.Message)"); break }
+          # Sans code telecharge, le rollback reste possible : seul son detail manque au journal.
+          $opsScript = "$env:GITHUB_WORKSPACE\source\scripts\deployment\operations-log.ps1"
+          $ops = Test-Path -LiteralPath $opsScript -PathType Leaf
+          trap {
+              $text = "ECHEC DU ROLLBACK, verifier CURRENT.txt : $($_.Exception.Message)"
+              [IO.File]::WriteAllText($note, $text)
+              if ($ops) {
+                  $null = Write-OpsFailure $_.Exception.Message
+                  Write-OpsEvent 'value' @{ name = 'rollback_status'; value = 'FAILED' }
+                  Write-OpsEvent 'value' @{ name = 'rollback_detail'; value = $text }
+              }
+              break
+          }
+          if ($ops) { . $opsScript; Enter-OpsStage ROLLBACK 'Rollback automatique' }
+          $result = 'DONE'
           $dest = "C:\pair programming\deployments\$env:FOLDER"
           $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           $current = "$dest\CURRENT.txt"
           $backup = "$dest\before-$name.txt"
           $inService = if (Test-Path -LiteralPath $current) { [IO.File]::ReadAllText($current).Trim() } else { '' }
           if ($inService -cne $name) {
+              $result = 'NOT_NEEDED'
               $text = if ($inService) { "inutile, version en service inchangee : $inService" } else { 'inutile, aucune version en service' }
           } elseif (Test-Path -LiteralPath $backup) {
               $old = [IO.File]::ReadAllText($backup).Trim()
@@ -240,6 +304,11 @@ jobs:
               $text = 'effectue, premiere livraison retiree, aucune version en service'
           }
           [IO.File]::WriteAllText($note, $text)
+          if ($ops) {
+              Complete-OpsStage
+              Write-OpsEvent 'value' @{ name = 'rollback_status'; value = $result }
+              Write-OpsEvent 'value' @{ name = 'rollback_detail'; value = $text }
+          }
           Write-Host "ROLLBACK : $text"
       - name: Journal - fin
         if: always()
@@ -293,14 +362,46 @@ jobs:
               $app = "C:\pair programming\deployments\$env:FOLDER\$folder\app"
               if (Test-Path -LiteralPath $app) { Get-ChildItem -LiteralPath $app -Filter '*.qvw.log' -File | Copy-Item -Destination $logs }
           }
+      # JSON, LOG et CSV dans C:\pair programming\logs, meme en cas d'echec.
+      - name: Journal d'exploitation
+        if: always()
+        continue-on-error: true
+        shell: powershell
+        env:
+          LOG_ROOT: C:\pair programming\logs
+          RESULT: ${{ job.status }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-StrictMode -Version Latest
+          $copy = "$env:RUNNER_TEMP\qlikview-logs"
+          $opsScript = "$env:GITHUB_WORKSPACE\source\scripts\deployment\operations-log.ps1"
+          if (Test-Path -LiteralPath $opsScript -PathType Leaf) {
+              . $opsScript
+              $files = Write-OpsJournal -Root $env:LOG_ROOT -JobResult $env:RESULT -Destination $copy
+          } else {
+              # Le code n'a pas pu etre telecharge : trace minimale de l'incident.
+              $utc = [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+              $base = "$($env:TARGET)_$($env:GITHUB_RUN_ID)_$($env:GITHUB_RUN_ATTEMPT)"
+              $cancelled = $env:RESULT -ceq 'cancelled'
+              $record = [ordered]@{schema_version=1;timestamp_utc=$utc;environment=$env:TARGET;build_id="build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT";run_id=$env:GITHUB_RUN_ID;run_attempt=[int]$env:GITHUB_RUN_ATTEMPT;commit_sha=$env:GITHUB_SHA;branch=$env:GITHUB_REF_NAME;workflow=$env:GITHUB_WORKFLOW;actor=$env:GITHUB_ACTOR;runner_name=$env:RUNNER_NAME;deployment_status=$(if ($cancelled) { 'CANCELLED' } else { 'FAILED' });stage='CHECKOUT';error_code=$(if ($cancelled) { 'RUN_002' } else { 'RUN_001' });error_message='Code source non telecharge, voir le run GitHub';deployment_activated=$false}
+              $day = "$env:LOG_ROOT\deployments\$([datetime]::Now.ToString('yyyy\\MM\\dd'))"
+              $files = "$day\$base.json", "$env:LOG_ROOT\incidents\$base.json"
+              foreach ($file in $files) {
+                  [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+                  [IO.File]::WriteAllText($file, ($record | ConvertTo-Json))
+              }
+              [void][IO.Directory]::CreateDirectory($copy)
+              [IO.File]::Copy($files[0], "$copy\$base.json", $true)
+          }
+          $files | ForEach-Object { Write-Host "JOURNAL : $_" }
       - name: Archivage des logs QlikView
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: qlikview-promotion-${{ env.TARGET }}-logs-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/qlikview-logs/*.log
-          retention-days: 15
+          path: ${{ runner.temp }}/qlikview-logs/*
+          retention-days: 30
           if-no-files-found: ignore
   uat:
     needs: dev
@@ -381,3 +482,13 @@ jobs:
           Write-Host $journal
           $fence = '```'
           "### Journal de promotion`n`n$fence`n$journal`n$fence" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          [IO.File]::Copy($file, "$env:RUNNER_TEMP\promotion.log", $true)
+      - name: Archivage du journal de promotion
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: qlikview-promotion-journal-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/promotion.log
+          retention-days: 30
+          if-no-files-found: warn
