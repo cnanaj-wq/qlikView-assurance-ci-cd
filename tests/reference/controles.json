@@ -1,4 +1,12 @@
 {
+  "qualite": {
+    "DQ01": { "nom": "Volumetrie des primes", "table": "Primes", "mesures": ["NOMBRE DE LIGNES"], "attendu": 8, "severite": "CRITICAL" },
+    "DQ02": { "nom": "Identifiants manquants ou dupliques", "table": "Primes", "mesures": ["ID MANQUANTS", "DOUBLONS"], "attendu": 0, "severite": "CRITICAL" },
+    "DQ03": { "nom": "Dates invalides", "table": "Primes", "mesures": ["DATES INVALIDES"], "attendu": 0, "severite": "CRITICAL" },
+    "DQ04": { "nom": "Montants invalides", "table": "Primes", "mesures": ["MONTANTS INVALIDES"], "attendu": 0, "severite": "CRITICAL" },
+    "DQ05": { "nom": "Ecarts financiers PE - PENA + PANE - PA", "table": "Primes", "mesures": ["ECARTS FINANCIERS"], "attendu": 0, "severite": "CRITICAL" },
+    "DQ06": { "nom": "Totaux differents de la reference", "table": "Primes", "mesures": [], "attendu": 0, "severite": "CRITICAL" }
+  },
   "tables": {
     "Clients": {
       "lignes": 5,
