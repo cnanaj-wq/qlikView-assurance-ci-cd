@@ -1,5 +1,21 @@
 # QlikView Assurance CI/CD
 
+[![CI](https://github.com/cnanaj-wq/qlikView-assurance-ci-cd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cnanaj-wq/qlikView-assurance-ci-cd/actions/workflows/ci.yml)
+[![Promotion](https://github.com/cnanaj-wq/qlikView-assurance-ci-cd/actions/workflows/qlikview-promotion.yml/badge.svg?branch=main)](https://github.com/cnanaj-wq/qlikView-assurance-ci-cd/actions/workflows/qlikview-promotion.yml)
+[![Reload](https://github.com/cnanaj-wq/qlikView-assurance-ci-cd/actions/workflows/qlikview-reload.yml/badge.svg?branch=main)](https://github.com/cnanaj-wq/qlikView-assurance-ci-cd/actions/workflows/qlikview-reload.yml)
+[![Rollback](https://github.com/cnanaj-wq/qlikView-assurance-ci-cd/actions/workflows/qlikview-rollback.yml/badge.svg?branch=main)](https://github.com/cnanaj-wq/qlikView-assurance-ci-cd/actions/workflows/qlikview-rollback.yml)
+
+![QlikView](https://img.shields.io/badge/QlikView-BI-009845?logo=qlik&logoColor=white)
+![PowerShell](https://img.shields.io/badge/PowerShell-Automation-5391FE)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-CI%2FCD-2088FF?logo=githubactions&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-Self--hosted-0078D6)
+
+![Data Quality](https://img.shields.io/badge/Data_Quality-Quality_Gates-16865c)
+![Observability](https://img.shields.io/badge/Observability-MCO-7952B3)
+![Environments](https://img.shields.io/badge/Environments-DEV%20%7C%20UAT%20%7C%20PPROD%20%7C%20PROD-0078D6)
+![Data](https://img.shields.io/badge/Data-Synthetic-e67e22)
+
+
 **Industrialisation, qualité des données et observabilité d'une plateforme décisionnelle dans le secteur de l'assurance.**
 
 [`▶ CI`](https://github.com/cnanaj-wq/qlikView-assurance-ci-cd/actions/workflows/ci.yml) · [`▶ Promotion`](https://github.com/cnanaj-wq/qlikView-assurance-ci-cd/actions/workflows/qlikview-promotion.yml) · [`▶ Rechargement`](https://github.com/cnanaj-wq/qlikView-assurance-ci-cd/actions/workflows/qlikview-reload.yml) · [`▶ Restauration`](https://github.com/cnanaj-wq/qlikView-assurance-ci-cd/actions/workflows/qlikview-rollback.yml)
