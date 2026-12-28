@@ -1,0 +1,25 @@
+// ============================================================
+// 00 - CONFIGURATION OBSERVABILITY
+// ============================================================
+
+SET ThousandSep=' ';
+SET DecimalSep=',';
+SET DateFormat='DD/MM/YYYY';
+SET TimestampFormat='DD/MM/YYYY hh:mm:ss';
+
+// Journal d'exploitation, puis reprise des livraisons anterieures au journal.
+SET vLogs = ..\logs;
+SET vReprise = $(vLogs)\reprise;
+
+// Ajoute un CSV a une table deja declaree. Un fichier absent est normal :
+// aucun incident ne signifie aucun fichier incidents.csv.
+SUB ChargerCsv (vTable, vFichier, vOrigine)
+    LET vTaille = Alt(FileSize('$(vFichier)'), 0);
+    IF $(vTaille) > 0 THEN
+        CONCATENATE ([$(vTable)])
+        LOAD *, '$(vOrigine)' AS Origine
+        FROM [$(vFichier)] (txt, utf8, embedded labels, delimiter is ';', msq);
+    ELSE
+        TRACE Fichier absent : $(vFichier);
+    END IF
+END SUB

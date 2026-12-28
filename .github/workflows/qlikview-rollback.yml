@@ -67,7 +67,7 @@ jobs:
               $item = Get-Item -LiteralPath $path -Force
               if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Reparse point: $path" }
           }
-          $base = 'C:\pair programming'
+          $base = 'C:\qlikview-assurance-ci-cd'
           $root = Join-Path $base 'deployments'
           $dest = Join-Path $root $map[$stage]
           $current = Join-Path $dest 'CURRENT.txt'
@@ -223,3 +223,15 @@ jobs:
           if ($record.status -ceq 'SUCCESS') {
               Write-Host "POINTER RESTORED: $stage $old -> $requestedVersion; backup=$backup; audit=$audit"
           }
+      # Meme emplacement que les rollbacks automatiques. Aucun fichier en simulation.
+      - name: Journal d'exploitation
+        if: always()
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $audit = "C:\qlikview-assurance-ci-cd\deployments\$env:FOLDER\rollback-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT.audit.json"
+          if (!(Test-Path -LiteralPath $audit -PathType Leaf)) { Write-Host 'Aucun audit a copier'; exit 0 }
+          $folder = 'C:\qlikview-assurance-ci-cd\logs\rollback'
+          [void][IO.Directory]::CreateDirectory($folder)
+          [IO.File]::Copy($audit, "$folder\$($env:TARGET)_$($env:GITHUB_RUN_ID)_$($env:GITHUB_RUN_ATTEMPT)_manuel.json", $true)

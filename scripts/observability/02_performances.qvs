@@ -1,0 +1,30 @@
+// ============================================================
+// 02 - DUREES PAR ETAPE
+// ============================================================
+
+Etapes_Brut:
+LOAD * INLINE [
+environment, build_id, stage, label, application, status, duration_ms, previous_duration_ms, variation_pct, drift
+] WHERE 1 = 0;
+
+CALL ChargerCsv('Etapes_Brut', '$(vLogs)\performance\etapes.csv', 'Journal');
+CALL ChargerCsv('Etapes_Brut', '$(vReprise)\etapes.csv', 'Reprise');
+
+// Libelle affiche, range dans l'ordre reel d'execution.
+Etapes:
+LOAD
+    AutoNumberHash128(environment, build_id) AS %Livraison,
+    stage AS Etape_Code,
+    Dual(ApplyMap('Etape_Libelle', stage, label), ApplyMap('Etape_Ordre', stage, 99)) AS Etape,
+    If(stage = 'RELOAD_ETL', 'ETL', If(stage = 'RELOAD_REPORTING', 'Reporting', 'Controles et bascule')) AS Famille_Etape,
+    application AS Etape_Application,
+    status AS Etape_Statut,
+    duration_ms / 1000 AS Duree_s,
+    previous_duration_ms / 1000 AS Duree_Precedente_s,
+    Num#(variation_pct, '0.0', '.', ' ') / 100 AS Variation,
+    If(drift = 'true', 1, 0) AS Flag_Derive,
+    If(Origine = 'Journal', 'Mesuree', 'Reconstituee') AS Origine_Mesure
+RESIDENT Etapes_Brut
+WHERE Len(stage) > 0;
+
+DROP TABLE Etapes_Brut;

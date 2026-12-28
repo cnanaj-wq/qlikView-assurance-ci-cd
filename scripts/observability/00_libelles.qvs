@@ -1,0 +1,125 @@
+﻿// ============================================================
+// 00 - LIBELLES AFFICHES DANS LES FEUILLES
+// Fichier en UTF-8 avec BOM : les accents sont ceux des ecrans.
+// ============================================================
+
+Etape_Libelle:
+MAPPING LOAD * INLINE [
+Code| Libelle
+CHECKOUT| Récupération des sources
+CONFIGURATION| Contrôle de la configuration
+CHECK_ACCESS| Contrôle des habilitations
+SOURCE_HASH| Empreinte des sources
+SOURCE_COPY| Copie des fichiers
+RELOAD_ETL| Rechargement ETL
+QUALITY_GATE_ETL| Contrôles qualité ETL
+QVD_CHECK| Contrôle des QVD
+RELOAD_REPORTING| Rechargement Reporting
+QUALITY_GATE_REPORTING| Contrôles du Reporting
+PERFORMANCE_CHECK| Contrôle des durées
+MANIFEST| Génération du manifeste
+BACKUP_CHECK| Contrôle de la sauvegarde
+ACTIVATION| Mise en service
+POST_CHECK| Contrôle après livraison
+ROLLBACK| Retour arrière
+] (delimiter is '|');
+
+Etape_Ordre:
+MAPPING LOAD * INLINE [
+Code| Libelle
+CHECKOUT| 1
+CONFIGURATION| 2
+CHECK_ACCESS| 3
+SOURCE_HASH| 4
+SOURCE_COPY| 5
+RELOAD_ETL| 6
+QUALITY_GATE_ETL| 7
+QVD_CHECK| 8
+RELOAD_REPORTING| 9
+QUALITY_GATE_REPORTING| 10
+PERFORMANCE_CHECK| 11
+MANIFEST| 12
+BACKUP_CHECK| 13
+ACTIVATION| 14
+POST_CHECK| 15
+ROLLBACK| 16
+] (delimiter is '|');
+
+Controle_Nom:
+MAPPING LOAD * INLINE [
+Code| Libelle
+DQ01| Volumétrie des primes
+DQ02| Identifiants uniques
+DQ03| Dates valides
+DQ04| Montants valides
+DQ05| Équilibre des primes
+DQ06| Totaux de référence
+KPI_PRIMES_EMISES| KPI Primes émises
+KPI_PRIMES_ACQUISES| KPI Primes acquises
+KPI_PENA| KPI Émises non acquises
+KPI_PANE| KPI Acquises non émises
+VOL_CLIENTS| Lignes Clients
+VOL_CONTRATS| Lignes Contrats
+VOL_SINISTRES| Lignes Sinistres
+VOL_PRIMES| Lignes Primes
+VOL_PRIMES_HISTORIQUE| Lignes Historique des primes
+] (delimiter is '|');
+
+Controle_Ordre:
+MAPPING LOAD * INLINE [
+Code| Libelle
+DQ01| 1
+DQ02| 2
+DQ03| 3
+DQ04| 4
+DQ05| 5
+DQ06| 6
+KPI_PRIMES_EMISES| 7
+KPI_PRIMES_ACQUISES| 8
+KPI_PENA| 9
+KPI_PANE| 10
+VOL_CLIENTS| 11
+VOL_CONTRATS| 12
+VOL_SINISTRES| 13
+VOL_PRIMES| 14
+VOL_PRIMES_HISTORIQUE| 15
+] (delimiter is '|');
+
+Cause_Libelle:
+MAPPING LOAD * INLINE [
+Code| Libelle
+CFG_001| Configuration incorrecte
+SEC_001| Droits non conformes
+SRC_001| Source absente ou vide
+SRC_002| Empreinte différente
+QV_001| Ouverture QlikView bloquée
+QV_002| Script interrompu
+QV_003| Fermeture QlikView bloquée
+QV_004| Délai QlikView dépassé
+QV_005| QlikView terminé en erreur
+ETL_001| ETL incomplet
+DQ_001| Contrôle qualité en échec
+KPI_001| KPI différent
+QVD_001| QVD absent
+QVD_002| QVD illisible
+QVD_003| Schéma de QVD modifié
+QVD_004| QVD vide
+QVD_005| Volume de QVD incorrect
+RPT_001| Reporting incomplet
+RPT_002| Volume Reporting incorrect
+PERF_001| Durée maximale dépassée
+DEP_001| Mise en service en échec
+DEP_002| Contrôle final en échec
+DEP_003| Sauvegarde inutilisable
+RBK_001| Échec du retour arrière
+RUN_001| Panne réseau ou runner
+RUN_002| Exécution annulée
+] (delimiter is '|');
+
+Statut_Libelle:
+MAPPING LOAD * INLINE [
+Code| Libelle
+SUCCESS| Réussie
+FAILED| Échec
+CANCELLED| Annulée
+] (delimiter is '|');

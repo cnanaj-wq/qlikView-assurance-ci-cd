@@ -1,0 +1,31 @@
+// ============================================================
+// 05 - SOURCES LIVREES ET BILAN DU CHARGEMENT
+// ============================================================
+
+Sources_Brut:
+LOAD * INLINE [
+environment, build_id, file, sha256, changed
+] WHERE 1 = 0;
+
+CALL ChargerCsv('Sources_Brut', '$(vLogs)\deployments\sources.csv', 'Journal');
+CALL ChargerCsv('Sources_Brut', '$(vReprise)\sources.csv', 'Reprise');
+
+Sources:
+LOAD
+    AutoNumberHash128(environment, build_id) AS %Livraison,
+    file AS Source_Chemin,
+    Replace(SubField(file, '\', -1), '_Assurance', '') AS Source_Fichier,
+    Left(sha256, 12) AS Source_Empreinte,
+    If(changed = 'true', 1, 0) AS Source_Modifiee
+RESIDENT Sources_Brut
+WHERE Len(file) > 0;
+DROP TABLE Sources_Brut;
+
+LET vNbLivraisons = Alt(NoOfRows('Livraisons'), 0);
+LET vNbIncidents = Alt(NoOfRows('Incidents'), 0);
+TRACE LIVRAISONS CHARGEES : $(vNbLivraisons);
+TRACE INCIDENTS CHARGES : $(vNbIncidents);
+IF $(vNbLivraisons) = 0 THEN
+    TRACE Aucune livraison : lancer une promotion ou Import-DeploymentHistory.ps1;
+END IF
+TRACE FIN CHARGEMENT OBSERVABILITY;

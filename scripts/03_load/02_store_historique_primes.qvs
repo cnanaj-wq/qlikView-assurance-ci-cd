@@ -13,6 +13,19 @@ IF '$(vHist_Statut)' = 'PASS' AND '$(vDQ_Statut)' = 'PASS' THEN
     TRACE NOMBRE LIGNES : $(vHist_Lignes);
     TRACE STATUT EXPORT HISTORIQUE : SUCCESS;
 
+    // Relecture des QVD produits, exploitee par le journal d'exploitation.
+    // Format : QVD LU nom : lignes : champs : octets
+    FOR EACH vQvdNom IN 'Clients', 'Contrats', 'Sinistres', 'Primes', 'Primes_Historique'
+
+        LET vQvdFichier = '$(vQVDPath)\$(vQvdNom).qvd';
+        LET vQvdLignes = QvdNoOfRecords('$(vQvdFichier)');
+        LET vQvdChamps = QvdNoOfFields('$(vQvdFichier)');
+        LET vQvdOctets = FileSize('$(vQvdFichier)');
+
+        TRACE QVD LU $(vQvdNom) : $(vQvdLignes) : $(vQvdChamps) : $(vQvdOctets);
+
+    NEXT vQvdNom
+
 ELSE
 
     TRACE [FAIL] CONTROLES QUALITE NON CONFORMES;

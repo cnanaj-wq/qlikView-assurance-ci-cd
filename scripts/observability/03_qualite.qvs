@@ -1,0 +1,56 @@
+// ============================================================
+// 03 - CONTROLES QUALITE ET INVENTAIRE DES QVD
+// ============================================================
+
+Controles_Brut:
+LOAD * INLINE [
+environment, build_id, control_id, control_name, application, table_name, expected_value, actual_value, delta, severity, status, blocking
+] WHERE 1 = 0;
+
+CALL ChargerCsv('Controles_Brut', '$(vLogs)\quality\controles.csv', 'Journal');
+CALL ChargerCsv('Controles_Brut', '$(vReprise)\controles.csv', 'Reprise');
+
+Controles:
+LOAD
+    AutoNumberHash128(environment, build_id) AS %Livraison,
+    control_id AS Controle,
+    Dual(ApplyMap('Controle_Nom', control_id, control_name), ApplyMap('Controle_Ordre', control_id, 99)) AS Controle_Libelle,
+    If(Left(control_id, 2) = 'DQ', 'Regle', If(Left(control_id, 3) = 'KPI', 'KPI', 'Volume')) AS Controle_Famille,
+    table_name AS Controle_Table,
+    expected_value AS Attendu,
+    actual_value AS Mesure,
+    delta AS Ecart,
+    status AS Controle_Statut,
+    If(status = 'PASS', 1, 0) AS Controle_OK,
+    If(status = 'NOT_EXECUTED', 0, 1) AS Controle_Execute
+RESIDENT Controles_Brut
+WHERE Len(control_id) > 0;
+
+DROP TABLE Controles_Brut;
+
+Qvd_Brut:
+LOAD * INLINE [
+environment, build_id, file_name, size_bytes, record_count, expected_record_count, field_count, expected_field_count, schema_valid, previous_record_count, delta_record_count, generation_ms, sha256, status, problems
+] WHERE 1 = 0;
+
+CALL ChargerCsv('Qvd_Brut', '$(vLogs)\quality\qvd.csv', 'Journal');
+CALL ChargerCsv('Qvd_Brut', '$(vReprise)\qvd.csv', 'Reprise');
+
+Qvd:
+LOAD
+    AutoNumberHash128(environment, build_id) AS %Livraison,
+    SubField(file_name, '.', 1) AS QVD,
+    size_bytes / 1024 AS QVD_Taille_Ko,
+    record_count AS QVD_Lignes,
+    expected_record_count AS QVD_Lignes_Attendues,
+    field_count AS QVD_Champs,
+    expected_field_count AS QVD_Champs_Attendus,
+    If(schema_valid = 'true', 1, 0) AS QVD_Schema_OK,
+    delta_record_count AS QVD_Variation_Lignes,
+    generation_ms AS QVD_Generation_ms,
+    status AS QVD_Statut,
+    If(status = 'PASS', 1, 0) AS QVD_OK
+RESIDENT Qvd_Brut
+WHERE Len(file_name) > 0;
+
+DROP TABLE Qvd_Brut;
