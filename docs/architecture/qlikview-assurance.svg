@@ -1,0 +1,84 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 910" width="1200" height="910">
+  <title>QlikView Assurance • Architecture cible et résultats du 27 décembre 2026</title>
+  <defs>
+    <marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#587189" />
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1200" height="910" rx="6" fill="#F5F8FB" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <rect x="0" y="0" width="1200" height="127" rx="6" fill="#112D46" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="32" y="32.44" fill="#9ADFCC" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="bold">QLIKVIEW    /    ASSURANCE    •    ARCHITECTURE CIBLE     •     DÉMONSTRATEUR</text>
+  <text x="32" y="78.24" fill="#FFFFFF" font-family="Arial, Liberation Sans, sans-serif" font-size="36" font-weight="bold">Fiabiliser le reporting des primes avant sa diffusion</text>
+  <text x="32" y="111.14" fill="#FFFFFF" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="normal">Chaque environnement recalcule les primes et contrôle les montants avant d’activer la version.</text>
+  <text x="32" y="166.48" fill="#205C98" font-family="Arial, Liberation Sans, sans-serif" font-size="22" font-weight="bold">01    GitHub Actions   /   un seul lancement sur main, jusqu’à la cible choisie</text>
+  <rect x="32" y="186" width="208" height="80" rx="6" fill="#E4EEFA" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="48" y="218.82" fill="#205C98" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="bold">CI</text>
+  <text x="48" y="249.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">Scripts et tests</text>
+  <path d="M241 226 L262 226" stroke="#587189" stroke-width="2" marker-end="url(#a)" />
+  <rect x="264" y="186" width="208" height="80" rx="6" fill="#E1F4EE" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="280" y="218.82" fill="#006950" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="bold">DEV</text>
+  <text x="280" y="249.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">Développement</text>
+  <path d="M473 226 L494 226" stroke="#587189" stroke-width="2" marker-end="url(#a)" />
+  <rect x="496" y="186" width="208" height="80" rx="6" fill="#E1F4EE" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="512" y="218.82" fill="#006950" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="bold">UAT</text>
+  <text x="512" y="249.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">Recette</text>
+  <path d="M705 226 L726 226" stroke="#587189" stroke-width="2" marker-end="url(#a)" />
+  <rect x="728" y="186" width="208" height="80" rx="6" fill="#E1F4EE" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="744" y="218.82" fill="#006950" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="bold">PPROD</text>
+  <text x="744" y="249.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">Préproduction</text>
+  <path d="M937 226 L958 226" stroke="#587189" stroke-width="2" marker-end="url(#a)" />
+  <rect x="960" y="186" width="208" height="80" rx="6" fill="#E1F4EE" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="976" y="218.82" fill="#006950" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="bold">PROD</text>
+  <text x="976" y="249.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">Production</text>
+  <rect x="32" y="289" width="1136" height="311" rx="6" fill="#FFFFFF" stroke="#D4E1EA" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="52" y="326.48" fill="#205C98" font-family="Arial, Liberation Sans, sans-serif" font-size="22" font-weight="bold">02    Dans chaque environnement   /   PowerShell et QlikView Desktop sur Windows</text>
+  <rect x="52" y="348" width="253" height="108" rx="6" fill="#EDF3F9" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="66" y="378.14" fill="#112D46" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="bold">Sources</text>
+  <text x="66" y="408.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">Commit figé</text>
+  <text x="66" y="439.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">Empreinte SHA-256</text>
+  <path d="M306 402 L331 402" stroke="#587189" stroke-width="2" marker-end="url(#a)" />
+  <rect x="333" y="348" width="253" height="108" rx="6" fill="#EDF3F9" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="347" y="378.14" fill="#112D46" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="bold">ETL QlikView</text>
+  <text x="347" y="408.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">Données INLINE</text>
+  <text x="347" y="439.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">5 QVD produits</text>
+  <path d="M587 402 L612 402" stroke="#587189" stroke-width="2" marker-end="url(#a)" />
+  <rect x="614" y="348" width="253" height="108" rx="6" fill="#EDF3F9" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="628" y="378.14" fill="#112D46" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="bold">Reporting</text>
+  <text x="628" y="408.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">Lecture des QVD</text>
+  <text x="628" y="439.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">Calcul des primes</text>
+  <path d="M868 402 L893 402" stroke="#587189" stroke-width="2" marker-end="url(#a)" />
+  <rect x="895" y="348" width="253" height="108" rx="6" fill="#EDF3F9" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="909" y="378.14" fill="#112D46" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="bold">Contrôles</text>
+  <text x="909" y="408.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">6 règles qualité</text>
+  <text x="909" y="439.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">4 KPI et historique</text>
+  <path d="M1021 456 L1021 483" stroke="#587189" stroke-width="2" marker-end="url(#a)" />
+  <rect x="52" y="485" width="522" height="95" rx="6" fill="#FFF2E5" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <rect x="591" y="485" width="557" height="95" rx="6" fill="#E1F4EE" stroke="none" stroke-width="1.5" stroke-dasharray="none" />
+  <path d="M920 456 L920 469" stroke="#587189" stroke-width="2" marker-end="none" />
+  <path d="M920 469 L535 469" stroke="#587189" stroke-width="2" marker-end="none" />
+  <path d="M535 469 L535 484" stroke="#587189" stroke-width="2" marker-end="url(#a)" />
+  <text x="68" y="515.8" fill="#934A09" font-family="Arial, Liberation Sans, sans-serif" font-size="20" font-weight="bold">Échec   /   arrêt de la promotion</text>
+  <text x="68" y="543.78" fill="#112D46" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="normal">Avant activation, la version active reste en place.</text>
+  <text x="68" y="567.78" fill="#112D46" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="normal">Après bascule, tentative de restauration locale.</text>
+  <text x="608" y="515.8" fill="#006950" font-family="Arial, Liberation Sans, sans-serif" font-size="20" font-weight="bold">Succès   /   activation et vérification</text>
+  <text x="608" y="543.78" fill="#112D46" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="normal">CURRENT.txt pointe sur le nouveau build.</text>
+  <text x="608" y="567.78" fill="#112D46" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="normal">Le contrôle final autorise le passage au niveau suivant.</text>
+  <text x="32" y="643.48" fill="#205C98" font-family="Arial, Liberation Sans, sans-serif" font-size="22" font-weight="bold">03    Promotion n° 13   /   27 décembre 2026</text>
+  <rect x="32" y="664" width="275" height="96" rx="6" fill="#FFFFFF" stroke="#D4E1EA" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="48" y="703.84" fill="#006950" font-family="Arial, Liberation Sans, sans-serif" font-size="26" font-weight="bold">4 sur 4</text>
+  <text x="48" y="739.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">environnements validés</text>
+  <rect x="319" y="664" width="275" height="96" rx="6" fill="#FFFFFF" stroke="#D4E1EA" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="335" y="703.84" fill="#006950" font-family="Arial, Liberation Sans, sans-serif" font-size="26" font-weight="bold">6 min 11 s</text>
+  <text x="335" y="739.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">durée totale</text>
+  <rect x="606" y="664" width="275" height="96" rx="6" fill="#FFFFFF" stroke="#D4E1EA" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="622" y="703.84" fill="#006950" font-family="Arial, Liberation Sans, sans-serif" font-size="26" font-weight="bold">1 607,53 €</text>
+  <text x="622" y="739.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">primes acquises</text>
+  <rect x="893" y="664" width="275" height="96" rx="6" fill="#FFFFFF" stroke="#D4E1EA" stroke-width="1.5" stroke-dasharray="none" />
+  <text x="909" y="703.84" fill="#934A09" font-family="Arial, Liberation Sans, sans-serif" font-size="26" font-weight="bold">8 avertissements</text>
+  <text x="909" y="739.12" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="normal">4 ACL et 4 Node.js</text>
+  <rect x="32" y="788" width="1136" height="95" rx="6" fill="#F0F5FC" stroke="#205C98" stroke-width="1.5" stroke-dasharray="7 5" />
+  <text x="52" y="819.8" fill="#205C98" font-family="Arial, Liberation Sans, sans-serif" font-size="20" font-weight="bold">Cible complémentaire   /   supervision centralisée à mettre en place</text>
+  <text x="52" y="848.46" fill="#112D46" font-family="Arial, Liberation Sans, sans-serif" font-size="19" font-weight="normal">Journaux locaux et artefacts GitHub    →    événements structurés par build    →    tableau de bord MCO</text>
+  <text x="52" y="870.78" fill="#405A6F" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="normal">Suivre les durées, identifier l’application en échec et alerter l’équipe d’exploitation.</text>
+</svg>
