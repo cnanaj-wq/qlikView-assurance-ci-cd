@@ -31,3 +31,7 @@ jobs:
       - name: Tests des controles de promotion
         shell: powershell
         run: .\tests\ci\Test-PromotionControls.ps1
+
+      - name: Tests du journal d'exploitation
+        shell: powershell
+        run: .\tests\ci\Test-OperationsLog.ps1

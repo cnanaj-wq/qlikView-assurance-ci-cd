@@ -1,0 +1,78 @@
+// ============================================================
+// 04 - INCIDENTS, REPRISES ET ROLLBACKS
+// ============================================================
+
+Incidents_Brut:
+LOAD * INLINE [
+incident_id, timestamp_utc, environment, build_id, application, stage, status, severity, error_code, error_category, error_label, error_message, previous_version_preserved, rollback_required, rollback_status
+] WHERE 1 = 0;
+
+CALL ChargerCsv('Incidents_Brut', '$(vLogs)\incidents\incidents.csv', 'Journal');
+CALL ChargerCsv('Incidents_Brut', '$(vReprise)\incidents.csv', 'Reprise');
+
+// Duree de resolution : delai jusqu'a la livraison reussie suivante du meme environnement.
+Resolution_Brut:
+LOAD incident_id AS R_Incident, environment AS R_Env, ConvertToLocalTime(Timestamp#(Replace(Left(timestamp_utc, 19), 'T', ' '), 'YYYY-MM-DD hh:mm:ss'), 'Paris') AS R_Debut
+RESIDENT Incidents_Brut WHERE Len(incident_id) > 0;
+LEFT JOIN (Resolution_Brut)
+LOAD Text(Environnement) AS R_Env, Horodatage AS R_Succes RESIDENT Livraisons WHERE Flag_Succes = 1;
+
+Resolution:
+MAPPING LOAD R_Incident, Min(R_Succes) RESIDENT Resolution_Brut WHERE R_Succes > R_Debut GROUP BY R_Incident;
+DROP TABLE Resolution_Brut;
+
+Incidents:
+LOAD *,
+    Timestamp(Incident_Le, 'DD/MM hh:mm') AS Incident_Heure,
+    If(IsNum(Incident_Resolu_Le), (Incident_Resolu_Le - Incident_Le) * 24) AS Resolution_h,
+    If(IsNum(Incident_Resolu_Le), 1, 0) AS Incident_Resolu;
+LOAD
+    AutoNumberHash128(environment, build_id) AS %Livraison,
+    incident_id AS Incident,
+    ConvertToLocalTime(Timestamp#(Replace(Left(timestamp_utc, 19), 'T', ' '), 'YYYY-MM-DD hh:mm:ss'), 'Paris') AS Incident_Le,
+    ApplyMap('Resolution', incident_id, Null()) AS Incident_Resolu_Le,
+    If(Len(application) > 0, application, 'Hors application') AS Incident_Application,
+    stage AS Incident_Etape,
+    severity AS Severite,
+    error_code AS Code_Erreur,
+    ApplyMap('Cause_Libelle', error_code, error_label) AS Cause,
+    error_message AS Incident_Message,
+    If(previous_version_preserved = 'true', 1, 0) AS Version_Preservee,
+    1 AS Nb_Incidents
+RESIDENT Incidents_Brut
+WHERE Len(incident_id) > 0;
+DROP TABLE Incidents_Brut;
+
+Rollbacks_Brut:
+LOAD * INLINE [
+timestamp_utc, environment, build_id, from_build_id, previous_build_id, build_in_service, rollback_required, rollback_status, rollback_detail, error_code, duration_seconds, kind
+] WHERE 1 = 0;
+
+CALL ChargerCsv('Rollbacks_Brut', '$(vLogs)\rollback\rollbacks.csv', 'Journal');
+CALL ChargerCsv('Rollbacks_Brut', '$(vReprise)\rollbacks.csv', 'Reprise');
+
+// Seuls les retours arriere reellement declenches sont comptes.
+Rollbacks:
+LOAD
+    AutoNumberHash128(environment, If(kind = 'MANUAL', previous_build_id, build_id)) AS %Livraison,
+    ConvertToLocalTime(Timestamp#(Replace(Left(timestamp_utc, 19), 'T', ' '), 'YYYY-MM-DD hh:mm:ss'), 'Paris') AS Rollback_Le,
+    If(kind = 'MANUAL', 'Manuel', 'Automatique') AS Rollback_Type,
+    from_build_id AS Rollback_Depuis,
+    previous_build_id AS Rollback_Vers,
+    rollback_status AS Rollback_Resultat,
+    rollback_detail AS Rollback_Motif,
+    1 AS Nb_Rollbacks
+RESIDENT Rollbacks_Brut
+WHERE rollback_required = 'true';
+
+CONCATENATE (Etat_Brut)
+LOAD environment AS Etat_Env, ConvertToLocalTime(Timestamp#(Replace(Left(timestamp_utc, 19), 'T', ' '), 'YYYY-MM-DD hh:mm:ss'), 'Paris') AS Etat_TS, build_in_service AS Etat_Build
+RESIDENT Rollbacks_Brut WHERE Len(build_in_service) > 0;
+DROP TABLE Rollbacks_Brut;
+
+En_Service:
+LOAD
+    AutoNumberHash128(Etat_Env, FirstSortedValue(DISTINCT Etat_Build, -Etat_TS)) AS %Livraison_Version,
+    1 AS En_Service
+RESIDENT Etat_Brut GROUP BY Etat_Env;
+DROP TABLE Etat_Brut;

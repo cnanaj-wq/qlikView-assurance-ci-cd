@@ -40,7 +40,7 @@ jobs:
         shell: powershell
         env:
           JUSQUA: ${{ inputs.jusqua }}
-          JOURNAL_DIR: C:\pair programming\deployments\journal
+          JOURNAL_DIR: C:\qlikview-assurance-ci-cd\deployments\journal
         run: |
           $ErrorActionPreference = 'Stop'
           $now = Get-Date
@@ -83,7 +83,7 @@ jobs:
           if ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:MODE -cne $stage -or $env:FOLDER -ine $map[$stage]) { throw "Configuration incorrecte pour $stage" }
           if ((whoami.exe) -ine 'JUDICAEL\svc-qlik-runner') { throw 'Compte runner inattendu' }
           $exe = 'C:\Program Files\QlikView\Qv.exe'
-          $base = 'C:\pair programming'
+          $base = 'C:\qlikview-assurance-ci-cd'
           $root = "$base\deployments"
           $dest = Join-Path $root $map[$stage]
           $src = "$env:GITHUB_WORKSPACE\source"
@@ -242,7 +242,7 @@ jobs:
           trap { [IO.File]::WriteAllText("$env:RUNNER_TEMP\promotion-raison.txt", (Write-OpsFailure $_.Exception.Message)); break }
           . "$env:GITHUB_WORKSPACE\source\scripts\deployment\operations-log.ps1"
           Enter-OpsStage POST_CHECK 'Controle apres livraison'
-          $dest = "C:\pair programming\deployments\$env:FOLDER"
+          $dest = "C:\qlikview-assurance-ci-cd\deployments\$env:FOLDER"
           $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           if ([IO.File]::ReadAllText("$dest\CURRENT.txt").Trim() -cne $name) { throw 'Controle apres livraison : CURRENT ne designe pas la nouvelle version' }
           $info = Get-Content -LiteralPath "$dest\$name\deploy.json" -Raw | ConvertFrom-Json
@@ -279,7 +279,7 @@ jobs:
           }
           if ($ops) { . $opsScript; Enter-OpsStage ROLLBACK 'Rollback automatique' }
           $result = 'DONE'
-          $dest = "C:\pair programming\deployments\$env:FOLDER"
+          $dest = "C:\qlikview-assurance-ci-cd\deployments\$env:FOLDER"
           $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           $current = "$dest\CURRENT.txt"
           $backup = "$dest\before-$name.txt"
@@ -315,7 +315,7 @@ jobs:
         continue-on-error: true
         shell: powershell
         env:
-          JOURNAL_DIR: C:\pair programming\deployments\journal
+          JOURNAL_DIR: C:\qlikview-assurance-ci-cd\deployments\journal
           RESULT: ${{ job.status }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -359,16 +359,16 @@ jobs:
           New-Item -ItemType Directory -Path $logs | Out-Null
           $name = "build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           foreach ($folder in ".pending-$name", $name) {
-              $app = "C:\pair programming\deployments\$env:FOLDER\$folder\app"
+              $app = "C:\qlikview-assurance-ci-cd\deployments\$env:FOLDER\$folder\app"
               if (Test-Path -LiteralPath $app) { Get-ChildItem -LiteralPath $app -Filter '*.qvw.log' -File | Copy-Item -Destination $logs }
           }
-      # JSON, LOG et CSV dans C:\pair programming\logs, meme en cas d'echec.
+      # JSON, LOG et CSV dans C:\qlikview-assurance-ci-cd\logs, meme en cas d'echec.
       - name: Journal d'exploitation
         if: always()
         continue-on-error: true
         shell: powershell
         env:
-          LOG_ROOT: C:\pair programming\logs
+          LOG_ROOT: C:\qlikview-assurance-ci-cd\logs
           RESULT: ${{ job.status }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -453,7 +453,7 @@ jobs:
         shell: powershell
         env:
           JUSQUA: ${{ inputs.jusqua }}
-          JOURNAL_DIR: C:\pair programming\deployments\journal
+          JOURNAL_DIR: C:\qlikview-assurance-ci-cd\deployments\journal
           QUALITE: ${{ needs.qualite.result }}
           DEV: ${{ needs.dev.result }}
           UAT: ${{ needs.uat.result }}

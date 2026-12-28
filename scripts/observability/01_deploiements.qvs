@@ -1,0 +1,65 @@
+// ============================================================
+// 01 - LIVRAISONS ET VERSIONS EN SERVICE
+// ============================================================
+
+Livraisons_Brut:
+LOAD * INLINE [
+timestamp_utc, started_utc, environment, build_id, run_id, run_attempt, commit_sha, branch, workflow, actor, runner_name, server_name, previous_build_id, source_hash, deployment_status, deployment_activated, build_in_service, quality_gate, rollback_status, backup_status, release_integrity, sources_changed, acl_watch_count, total_duration_ms, run_url
+] WHERE 1 = 0;
+
+CALL ChargerCsv('Livraisons_Brut', '$(vLogs)\deployments\deploiements.csv', 'Journal');
+CALL ChargerCsv('Livraisons_Brut', '$(vReprise)\deploiements.csv', 'Reprise');
+
+// Une version porte la date de sa premiere livraison, plus lisible que son numero.
+Version_Date:
+MAPPING LOAD build_id, Timestamp(Min(ConvertToLocalTime(Timestamp#(Replace(Left(timestamp_utc, 19), 'T', ' '), 'YYYY-MM-DD hh:mm:ss'), 'Paris')), 'DD/MM hh:mm')
+RESIDENT Livraisons_Brut GROUP BY build_id;
+
+// Derniere livraison reussie de chaque environnement.
+Derniere_Livraison:
+MAPPING LOAD environment, FirstSortedValue(DISTINCT build_id, -ConvertToLocalTime(Timestamp#(Replace(Left(timestamp_utc, 19), 'T', ' '), 'YYYY-MM-DD hh:mm:ss'), 'Paris'))
+RESIDENT Livraisons_Brut WHERE deployment_status = 'SUCCESS' GROUP BY environment;
+
+Livraisons:
+LOAD
+    // Cle commune a toutes les tables de faits : environnement, run et tentative.
+    AutoNumberHash128(environment, build_id) AS %Livraison,
+    AutoNumberHash128(environment, build_id) AS %Livraison_Version,
+    Dual(environment, Match(environment, 'DEV', 'UAT', 'PPROD', 'PROD')) AS Environnement,
+    build_id AS Build,
+    ApplyMap('Version_Date', build_id) AS Version,
+    run_id AS Run,
+    If(ApplyMap('Derniere_Livraison', environment) = build_id, 1, 0) AS Derniere,
+    run_id & '-' & run_attempt AS Execution,
+    Left(commit_sha, 7) AS Commit,
+    branch AS Branche,
+    actor AS Acteur,
+    server_name AS Serveur,
+    previous_build_id AS Build_Precedent,
+    Left(source_hash, 12) AS Empreinte_Sources,
+    ApplyMap('Statut_Libelle', deployment_status) AS Statut,
+    If(deployment_status = 'SUCCESS', 1, 0) AS Flag_Succes,
+    If(deployment_status <> 'SUCCESS', 1, 0) AS Flag_Echec,
+    1 AS Nb_Livraisons,
+    quality_gate AS Quality_Gate,
+    rollback_status AS Rollback_Statut,
+    release_integrity AS Integrite,
+    sources_changed AS Nb_Sources_Modifiees,
+    acl_watch_count AS Nb_Comptes_A_Surveiller,
+    total_duration_ms / 1000 AS Duree_Livraison_s,
+    run_url AS Url_Run,
+    Origine AS Origine_Livraison,
+    TS AS Horodatage,
+    Date(Floor(TS), 'DD/MM') AS Jour,
+    Month(TS) AS Mois,
+    Year(TS) AS Annee
+WHERE Len(build_id) > 0;
+LOAD *, ConvertToLocalTime(Timestamp#(Replace(Left(timestamp_utc, 19), 'T', ' '), 'YYYY-MM-DD hh:mm:ss'), 'Paris') AS TS RESIDENT Livraisons_Brut;
+
+// Version en service : dernier etat connu, livraison ou rollback.
+Etat_Brut:
+LOAD environment AS Etat_Env, ConvertToLocalTime(Timestamp#(Replace(Left(timestamp_utc, 19), 'T', ' '), 'YYYY-MM-DD hh:mm:ss'), 'Paris') AS Etat_TS, build_in_service AS Etat_Build
+RESIDENT Livraisons_Brut
+WHERE Len(build_in_service) > 0;
+
+DROP TABLE Livraisons_Brut;

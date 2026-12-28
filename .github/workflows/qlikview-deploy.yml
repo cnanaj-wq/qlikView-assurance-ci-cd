@@ -26,7 +26,7 @@ jobs:
           TARGET_ENV: ${{ inputs.target_environment }}
           DEPLOY_ENV: ${{ vars.DEPLOY_ENV }}
           DEPLOY_FOLDER: ${{ vars.DEPLOY_FOLDER }}
-          DEPLOY_ROOT: 'C:\pair programming\deployments'
+          DEPLOY_ROOT: 'C:\qlikview-assurance-ci-cd\deployments'
         run: |
           $ErrorActionPreference = 'Stop'
           $folders = @{
