@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="fr" data-lang="fr" data-theme="light" data-title-fr="QlikView CI/CD : la démo" data-title-en="QlikView CI/CD: the demo">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>QlikView CI/CD : la démo</title>
+<meta name="description" content="Démo interactive : glissez une erreur dans des primes d'assurance et regardez les contrôles arrêter la livraison QlikView avant la production. Données synthétiques.">
+<link rel="icon" href="socle/favicon.svg" type="image/svg+xml">
+<script src="socle/prefs.js"></script>
+<link rel="stylesheet" href="socle/socle.css">
+<link rel="stylesheet" href="demo.css">
+</head>
+<body>
+<a class="skip" href="#contenu"><span lang="fr">Aller au contenu</span><span lang="en">Skip to content</span></a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="https://cnanaj-wq.github.io/">Cédric NANA</a>
+    <nav data-label-fr="Sections de la démo" data-label-en="Demo sections">
+      <a href="#essai"><span lang="fr">Essai</span><span lang="en">Try it</span></a>
+      <a href="#historique"><span lang="fr">Historique</span><span lang="en">History</span></a>
+      <a href="#promotion"><span lang="fr">Promotion</span><span lang="en">Promotion</span></a>
+      <a href="#limites"><span lang="fr">Limites</span><span lang="en">Limits</span></a>
+    </nav>
+    <button class="tool" type="button" data-theme-bouton data-label-fr="Changer entre thème clair et sombre" data-label-en="Switch between light and dark theme"><span lang="fr">Thème</span><span lang="en">Theme</span></button>
+    <button class="tool" type="button" data-langue><span lang="fr">English</span><span lang="en">Français</span></button>
+  </div>
+</header>
+
+<div class="nature"><p class="wrap">
+  <span lang="fr">Données synthétiques. Les anomalies sont simulées dans votre navigateur ; les livraisons présentées ensuite sont réelles.</span>
+  <span lang="en">Synthetic data. The errors are simulated in your browser; the deliveries shown further down are real.</span>
+</p></div>
+
+<main id="contenu">
+<section id="essai">
+  <div class="wrap">
+    <h1><span lang="fr">Un rechargement réussi peut publier un montant faux</span><span lang="en">A successful reload can publish a wrong amount</span></h1>
+    <p class="lead"><span lang="fr">Glissez une erreur dans les primes d'assurance. La page refait le calcul et les six contrôles du script QlikView, puis montre où la livraison s'arrête.</span><span lang="en">Slip an error into the insurance premiums. The page redoes the calculation and the six checks of the QlikView script, then shows where the delivery stops.</span></p>
+    <noscript><p>Cette démo a besoin de JavaScript. Les résultats sont aussi dans le README du dépôt.</p></noscript>
+    <div class="banc">
+      <fieldset class="choix" id="anomalies"><legend><span lang="fr">Ce qui arrive dans les données</span><span lang="en">What arrives in the data</span></legend></fieldset>
+      <div>
+        <ol class="chaine" id="chaine"></ol>
+        <p class="constat" id="constat" aria-live="polite"></p>
+        <dl class="montants">
+          <div><dt><span lang="fr">Primes acquises calculées</span><span lang="en">Earned premiums, calculated</span></dt><dd id="calcule"></dd></div>
+          <div><dt><span lang="fr">Montant de référence</span><span lang="en">Reference amount</span></dt><dd id="attendu"></dd></div>
+          <div><dt><span lang="fr">Écart</span><span lang="en">Gap</span></dt><dd id="ecart"></dd></div>
+        </dl>
+      </div>
+    </div>
+    <div class="detail">
+      <div>
+        <h2 class="petit"><span lang="fr">Les six contrôles</span><span lang="en">The six checks</span></h2>
+        <ul class="controles" id="controles"></ul>
+      </div>
+      <div>
+        <h2 class="petit"><span lang="fr">Les primes reçues</span><span lang="en">The premiums received</span></h2>
+        <div class="defile"><table id="primes">
+          <thead><tr>
+            <th scope="col"><span lang="fr">Prime</span><span lang="en">Premium</span></th>
+            <th scope="col"><span lang="fr">Émission</span><span lang="en">Issued</span></th>
+            <th scope="col"><span lang="fr">Début</span><span lang="en">Start</span></th>
+            <th scope="col"><span lang="fr">Fin</span><span lang="en">End</span></th>
+            <th scope="col" class="n"><span lang="fr">Montant</span><span lang="en">Amount</span></th>
+            <th scope="col" class="n"><span lang="fr">Acquise au 30/06/2026</span><span lang="en">Earned by 30/06/2026</span></th>
+          </tr></thead><tbody></tbody>
+        </table></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="historique">
+  <div class="wrap">
+    <h2><span lang="fr">Les quatre échecs réels sont restés en développement</span><span lang="en">The four real failures stayed in development</span></h2>
+    <p class="lead"><span lang="fr">Voici les 26 livraisons des 26 et 27 décembre 2026. Chaque colonne est une exécution GitHub Actions. Les quatre fois, le rechargement de la seconde application n'a produit aucun journal ; la cause exacte reste inconnue. Aucun des 286 contrôles exécutés n'a trouvé d'écart dans les données.</span><span lang="en">These are the 26 deliveries of 26 and 27 December 2026. Each column is one GitHub Actions run. All four times, reloading the second application produced no log; the exact cause remains unknown. None of the 286 checks that ran found a gap in the data.</span></p>
+    <div class="defile" tabindex="0" role="region" data-label-fr="Historique des livraisons" data-label-en="Delivery history"><table class="histo" id="livraisons"></table></div>
+  </div>
+</section>
+
+<section id="promotion">
+  <div class="wrap">
+    <h2><span lang="fr">Du développement à la production en 6 min 11 s</span><span lang="en">From development to production in 6 min 11 s</span></h2>
+    <p class="lead"><span lang="fr">La promotion n° 13 du 27 décembre 2026 a été lancée une fois à la main, puis s'est enchaînée seule. Le total comprend aussi 39 s de validation, 8 s de bilan et les attentes.</span><span lang="en">Promotion no. 13 on 27 December 2026 was started once by hand, then ran on its own. The total also includes 39 s of validation, 8 s of reporting and the waiting time.</span></p>
+    <div class="defile"><table id="detailPromotion">
+      <thead><tr>
+        <th scope="col"><span lang="fr">Environnement</span><span lang="en">Environment</span></th>
+        <th scope="col" class="n"><span lang="fr">Durée du job</span><span lang="en">Job time</span></th>
+        <th scope="col" class="n"><span lang="fr">Préparation des données</span><span lang="en">Data preparation</span></th>
+        <th scope="col" class="n"><span lang="fr">Restitution</span><span lang="en">Reporting</span></th>
+        <th scope="col" class="n"><span lang="fr">Contrôles réussis</span><span lang="en">Checks passed</span></th>
+      </tr></thead><tbody></tbody>
+    </table></div>
+  </div>
+</section>
+
+<section id="limites">
+  <div class="wrap">
+    <h2><span lang="fr">Ce que ce démonstrateur ne prouve pas</span><span lang="en">What this demonstrator does not prove</span></h2>
+    <ul class="limites">
+      <li><span lang="fr">Les quatre environnements sont des dossiers séparés sur un même poste Windows, sans QlikView Server ni Publisher.</span><span lang="en">The four environments are separate folders on a single Windows machine, without QlikView Server or Publisher.</span></li>
+      <li><span lang="fr">Le jeu de données est minuscule, 72 lignes : les durées ne permettent pas de dimensionner une vraie plateforme.</span><span lang="en">The dataset is tiny, at 72 rows: the timings cannot be used to size a real platform.</span></li>
+      <li><span lang="fr">Le contrôle des totaux compare à une référence connue. Sur des données réelles, il faut une source de comparaison à jour.</span><span lang="en">The totals check compares with a known reference. Real data needs an up-to-date source to compare with.</span></li>
+      <li><span lang="fr">L'historique est reconstitué depuis les dossiers livrés : 104 contrôles y figurent comme non exécutés.</span><span lang="en">The history was rebuilt from the delivered folders: 104 checks are recorded as not run.</span></li>
+    </ul>
+    <div class="actions">
+      <a class="btn btn-ink" href="https://github.com/cnanaj-wq/qlikView-assurance-ci-cd"><span lang="fr">Voir le code sur GitHub</span><span lang="en">See the code on GitHub</span></a>
+      <a class="btn" href="https://cnanaj-wq.github.io/#projets"><span lang="fr">Voir les autres projets</span><span lang="en">See the other projects</span></a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="pied"><div class="wrap"><p>
+  <span lang="fr">Cédric NANA, consultant senior BI &amp; Data. Démonstration réalisée sur des données synthétiques.</span>
+  <span lang="en">Cédric NANA, senior BI &amp; Data consultant. Demonstration built on synthetic data.</span>
+</p></div></footer>
+
+<script src="socle/vendor/motion.js"></script>
+<script src="socle/socle.js"></script>
+<script src="donnees.js"></script>
+<script src="demo.js"></script>
+</body>
+</html>

@@ -54,6 +54,18 @@ Il couvre l'ensemble du cycle de vie d'une application BI, depuis le développem
 
 ---
 
+## Démo interactive
+
+Glissez une erreur dans les primes d'assurance et regardez les contrôles arrêter la livraison avant la production. La démo refait le calcul et les six contrôles du script QlikView dans le navigateur, puis présente les 26 livraisons réelles.
+
+```powershell
+python -m http.server 8000 --directory docs
+```
+
+Ouvrir ensuite `http://localhost:8000`. Les données viennent des fichiers du projet par [generer_demo.py](scripts/generer_demo.py). L'historique des livraisons, dans `logs/`, n'est pas versionné : la régénération se lance donc sur le poste du projet.
+
+---
+
 ## Tableau de bord d'observabilité
 
 Le tableau de bord centralise les informations issues des livraisons, des journaux d'exécution, des contrôles qualité et des manifestes de déploiement.
@@ -267,6 +279,7 @@ qlikView-assurance-ci-cd/
 │   │   ├── 01_store_qvd.qvs
 │   │   └── 02_store_historique_primes.qvs
 │   │
+│   ├── generer_demo.py
 │   └── deployment/
 │       ├── qlikview-reload.ps1
 │       ├── promotion-controls.ps1
@@ -280,6 +293,8 @@ qlikView-assurance-ci-cd/
 │   └── 02_controle_historique_primes.qvs
 │
 ├── docs/
+│   ├── index.html, demo.js, demo.css, donnees.js
+│   ├── socle/
 │   └── architecture/
 │       ├── qlikview-assurance.drawio
 │       └── qlikview-assurance.svg

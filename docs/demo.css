@@ -1,0 +1,54 @@
+/* Styles propres à cette démo : chaîne de livraison, contrôles et historique. */
+h1 { max-width: 24ch; }
+.petit { font-size: var(--t-l); }
+.banc { display: grid; grid-template-columns: minmax(270px, 350px) 1fr; gap: var(--s7); margin-top: var(--s6); align-items: start; }
+
+.chaine { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); }
+.chaine li { position: relative; padding-top: 58px; text-align: center; line-height: 1.35; }
+.chaine li::before { content: ""; position: absolute; top: 20px; right: 50%; width: 100%; height: 4px; background: var(--card-line); }
+.chaine li:first-child::before { display: none; }
+.chaine .rond { position: absolute; z-index: 1; top: 0; left: 50%; width: 44px; height: 44px; margin-left: -22px; border-radius: 50%; display: grid; place-items: center; background: var(--paper); border: 3px solid var(--card-line); color: var(--muted); }
+.chaine .rond svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.chaine .ok .rond { background: var(--sel); border-color: var(--sel); color: var(--on-ink); }
+.chaine .ok::before { background: var(--sel); }
+.chaine .ko .rond { background: var(--ko); border-color: var(--ko); color: var(--on-ink); }
+.chaine strong { display: block; font-weight: 600; }
+.chaine small { font-size: var(--t-xs); color: var(--muted); }
+
+.constat { margin-top: var(--s5); min-height: 4.8em; }
+.montants { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s7); margin: var(--s4) 0 0; }
+.montants dt { color: var(--muted); font-size: var(--t-s); }
+.montants dd { margin: 0; font: 600 var(--t-xl)/1.2 var(--f-head); font-variant-numeric: tabular-nums; }
+.montants .faux { color: var(--ko); }
+
+.detail { display: grid; grid-template-columns: minmax(270px, 350px) 1fr; gap: var(--s7); margin-top: var(--s7); align-items: start; }
+.detail .defile { margin-top: var(--s3); }
+.detail table { font-size: var(--t-s); }
+.controles { list-style: none; margin: var(--s3) 0 0; padding: 0; font-size: var(--t-s); }
+.controles li { display: grid; grid-template-columns: 1fr auto; gap: var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+.controles small { display: block; color: var(--muted); font-size: var(--t-xs); }
+.controles b { font-weight: 600; color: var(--sel-ink); }
+.controles .ko b { color: var(--ko); }
+tr.touche > * { background: var(--ko-soft); }
+tr.touche mark { background: none; color: var(--ko); font-weight: 600; }
+
+.histo { width: auto; min-width: 100%; }
+.histo th, .histo td { padding: var(--s2) 6px; text-align: center; border: 0; }
+.histo tbody th { text-align: left; padding-right: var(--s4); }
+.histo thead th { font-size: var(--t-xs); white-space: nowrap; }
+.histo span { position: relative; display: grid; place-items: center; min-width: 38px; height: 38px; border-radius: var(--r-s); background: var(--sel); color: var(--on-ink); }
+.histo .ko span { background: var(--ko); }
+.histo .vide span { background: var(--excl-bg); }
+.histo svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.lu { position: absolute; font-style: normal; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.limites { max-width: 68ch; padding-left: 1.2em; margin: var(--s5) 0 0; }
+.limites li + li { margin-top: var(--s3); }
+
+@media (max-width: 860px) { .banc, .detail { grid-template-columns: minmax(0, 1fr); gap: var(--s6); } }
+@media (max-width: 620px) {
+  .chaine { grid-template-columns: 1fr; gap: var(--s4); }
+  .chaine li { padding: 0 0 0 60px; min-height: 44px; text-align: left; }
+  .chaine .rond { left: 0; margin-left: 0; }
+  .chaine li::before { top: auto; bottom: 100%; left: 20px; right: auto; width: 4px; height: var(--s4); }
+}
