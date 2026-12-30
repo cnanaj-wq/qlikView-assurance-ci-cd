@@ -56,7 +56,11 @@ Il couvre l'ensemble du cycle de vie d'une application BI, depuis le développem
 
 ## Démo interactive
 
+**[Ouvrir la démo en ligne](https://cnanaj-wq.github.io/qlikView-assurance-ci-cd/)**
+
 Glissez une erreur dans les primes d'assurance et regardez les contrôles arrêter la livraison avant la production. La démo refait le calcul et les six contrôles du script QlikView dans le navigateur, puis présente les 26 livraisons réelles.
+
+Pour la lancer en local :
 
 ```powershell
 python -m http.server 8000 --directory docs
